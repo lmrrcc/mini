@@ -1,7 +1,0 @@
-packages:
-  - mini-ts-lib-price
-  - mini-ts-web-okta
-  - mini-ts-web-react
-  - mini-ts-web-vue
-allowBuilds:
-  esbuild: true
