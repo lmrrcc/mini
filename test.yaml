@@ -1,0 +1,90 @@
+defaults:
+  coverage: true
+  html_report: true
+  runs_base: target/test-it/runs
+  scope: global
+  diff_base: main
+  review_rules_dir: ../.cursor/rules
+  review_profile: ci
+  review_agent_mode: file
+  review_agent_cache: true
+  review_require_agent_provider: false
+
+auth:
+  okta:
+    profile: okta
+    issuer: http://127.0.0.1:3100/oauth2/default
+    client_id: mini-test-client
+    client_secret: mini-test-secret
+    audience: mini-rs-api
+    email: luca@email.com
+    access_ttl_secs: 3600
+    refresh_ttl_secs: 28800
+    token_url: http://127.0.0.1:3100/oauth2/default/v1/token
+    cache_path: target/test-it/oauth/okta.json
+    okta_api_project: mini
+    okta_api_service: okta_api
+
+projects:
+  mini:
+    path: .
+    diff_base: main
+    compose: docker-compose.test.yml
+    packages:
+      mini-rs-api:
+        kinds: [unit, integration]
+      mini-rs-lib-mcap:
+        kinds: [unit]
+      mini-rs-api-okta:
+        kinds: [unit]
+      mini-ts-lib-price:
+        runtime: node
+        manifest: mini-ts-lib-price/package.json
+        kinds: [unit]
+        unit:
+          command: pnpm
+          args: [exec, vitest, run, --coverage]
+          cwd: mini-ts-lib-price
+      mini-ts-web-react:
+        runtime: node
+        manifest: mini-ts-web-react/package.json
+        kinds: [unit]
+        unit:
+          command: pnpm
+          args: [exec, vitest, run, --coverage]
+          cwd: mini-ts-web-react
+      mini-ts-web-vue:
+        runtime: node
+        manifest: mini-ts-web-vue/package.json
+        kinds: [unit]
+        unit:
+          command: pnpm
+          args: [exec, vitest, run, --coverage]
+          cwd: mini-ts-web-vue
+    services:
+      api:
+        service: mini-rs-api
+        port: 3000
+        health: /health
+      mcap:
+        service: mini-rs-lib-mcap
+        port: 3001
+        health: /health
+      okta_api:
+        service: mini-rs-api-okta
+        port: 3100
+        health: /health
+      okta_web:
+        service: mini-ts-web-okta
+        port: 3101
+        health: /health
+      db:
+        service: mini-db
+        port: 5432
+        kind: postgres
+
+scopes:
+  mini_wallet:
+    projects: [mini]
+  mini_auth:
+    projects: [mini]
