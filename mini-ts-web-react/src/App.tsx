@@ -8,20 +8,27 @@ type Props = {
   timestamp?: number;
 };
 
+type ValueState =
+  | { phase: "loading" }
+  | { phase: "loaded"; formatted: string }
+  | { phase: "error"; message: string };
+
 export function App({ apiBase, address, timestamp }: Props) {
-  const [value, setValue] = useState("…");
+  const [state, setState] = useState<ValueState>({ phase: "loading" });
 
   useEffect(() => {
     let active = true;
+    setState({ phase: "loading" });
     displayAddressUsdt(apiBase, address, timestamp)
       .then((formatted) => {
         if (active) {
-          setValue(formatted);
+          setState({ phase: "loaded", formatted });
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
-          setValue("error");
+          const message = error instanceof Error ? error.message : "Could not load value.";
+          setState({ phase: "error", message });
         }
       });
     return () => {
@@ -29,5 +36,14 @@ export function App({ apiBase, address, timestamp }: Props) {
     };
   }, [apiBase, address, timestamp]);
 
-  return <div data-testid="usdt-value">{value}</div>;
+  if (state.phase === "error") {
+    return (
+      <div data-testid="usdt-value" role="alert">
+        {state.message}
+      </div>
+    );
+  }
+  return (
+    <div data-testid="usdt-value">{state.phase === "loaded" ? state.formatted : "…"}</div>
+  );
 }

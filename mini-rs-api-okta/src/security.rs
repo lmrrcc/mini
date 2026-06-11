@@ -5,7 +5,30 @@ use axum::{
     response::Response,
 };
 
+#[derive(Clone, Copy, Debug)]
+pub struct SecurityHeadersConfig {
+    pub strict_transport_security: bool,
+}
+
+impl SecurityHeadersConfig {
+    pub fn from_env() -> Self {
+        let strict_transport_security = std::env::var("HTTPS")
+            .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        Self {
+            strict_transport_security,
+        }
+    }
+}
+
 pub async fn apply_security_headers(request: Request<Body>, next: Next) -> Response {
+    let config = request
+        .extensions()
+        .get::<SecurityHeadersConfig>()
+        .copied()
+        .unwrap_or(SecurityHeadersConfig {
+            strict_transport_security: false,
+        });
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(
@@ -24,18 +47,11 @@ pub async fn apply_security_headers(request: Request<Body>, next: Next) -> Respo
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'none'"),
     );
-    if env_flag("HTTPS") {
+    if config.strict_transport_security {
         headers.insert(
             header::STRICT_TRANSPORT_SECURITY,
             HeaderValue::from_static("max-age=31536000; includeSubDomains"),
         );
     }
     response
-}
-
-fn env_flag(name: &str) -> bool {
-    std::env::var(name)
-        .ok()
-        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        .unwrap_or(false)
 }

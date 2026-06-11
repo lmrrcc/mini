@@ -4,7 +4,6 @@ use axum::{
     extract::{Extension, Path, Query, State},
     http::StatusCode,
     middleware,
-    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
@@ -17,8 +16,13 @@ use utoipa::OpenApi;
 
 use crate::auth::{load_jwt_settings, require_jwt, AuthUser};
 use crate::config::{self, validate_database_url};
-use crate::security;
+use crate::error::{ApiError, ErrorBody, StartupError};
+use crate::security::{self, SecurityHeadersConfig};
 use crate::{compute_usdt_from_sats, validate_bitcoin_address, validate_timestamp};
+use crate::{TIMESTAMP_MAX_SECONDS, TIMESTAMP_MIN_SECONDS};
+
+const DATABASE_MAX_CONNECTIONS: u32 = 5;
+const ADDRESS_LIST_LIMIT: i64 = 100;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -47,62 +51,52 @@ pub struct TokenBalance {
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
-pub struct HealthResponse {
+pub struct HealthStatus {
     pub status: &'static str,
 }
 
-#[derive(Deserialize, utoipa::ToSchema)]
-pub struct AddressQuery {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct AddressValueQuery {
     pub timestamp: Option<u64>,
 }
 
 #[derive(Deserialize)]
-struct McapBtcUsdtResponse {
+struct MarketCapRate {
     btc_usdt: u64,
 }
 
-#[derive(Deserialize, utoipa::ToSchema)]
-pub struct RegisterAddressRequest {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct RegisterAddress {
     pub address: String,
 }
 
 #[derive(Serialize, Deserialize, utoipa::ToSchema)]
-pub struct RegisterAddressResponse {
+pub struct RegisteredAddress {
     pub address: String,
 }
 
 #[derive(Serialize, Deserialize, utoipa::ToSchema)]
-pub struct AddressListResponse {
+pub struct RegisteredAddressList {
     pub addresses: Vec<String>,
-}
-
-#[derive(Serialize, utoipa::ToSchema)]
-pub struct ErrorBody {
-    pub error: String,
 }
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(
-        health,
-        bitcoin_address,
-        register_address,
-        list_addresses
-    ),
+    paths(health, bitcoin_address, register_address, list_addresses),
     components(schemas(
-        HealthResponse,
+        HealthStatus,
         AddressValue,
         TokenBalance,
-        RegisterAddressRequest,
-        RegisterAddressResponse,
-        AddressListResponse,
+        RegisterAddress,
+        RegisteredAddress,
+        RegisteredAddressList,
         ErrorBody
     )),
     info(title = "mini-rs-api", version = "1.0.0")
 )]
-struct ApiDoc;
+struct MiniApiDocumentation;
 
-pub async fn router() -> Result<Router, String> {
+pub async fn router() -> Result<Router, StartupError> {
     let mcap_url = config::required_service_url("MCAP_URL")?;
     let blockchain_api_base = config::blockchain_api_base()?;
     let issuer = config::required_env("OKTA_ISSUER")?;
@@ -112,12 +106,12 @@ pub async fn router() -> Result<Router, String> {
     let http = Client::new();
     let jwt = load_jwt_settings(&http, &issuer, audience).await?;
     let db = PgPoolOptions::new()
-        .max_connections(5)
+        .max_connections(DATABASE_MAX_CONNECTIONS)
         .connect(&database_url)
         .await
-        .map_err(|err| {
-            error!(error = %err, "database connection failed");
-            format!("database connection failed: {err}")
+        .map_err(|source| {
+            error!(error = %source, "database connection failed");
+            StartupError::DatabaseConnect(source)
         })?;
     init_schema(&db).await?;
     let state = AppState {
@@ -132,6 +126,7 @@ pub async fn router() -> Result<Router, String> {
 
 pub fn router_with_state(state: AppState) -> Router {
     let shared = Arc::new(state);
+    let security_config = SecurityHeadersConfig::from_env();
     let protected = Router::new()
         .route(
             "/bitcoin/addresses",
@@ -142,17 +137,18 @@ pub fn router_with_state(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/bitcoin/address/{address}", get(bitcoin_address))
-        .route("/api-docs/openapi.json", get(openapi_spec))
+        .route("/api-docs/openapi.json", get(openapi_specification))
         .merge(protected)
+        .layer(Extension(security_config))
         .layer(middleware::from_fn(security::apply_security_headers))
         .with_state(shared)
 }
 
-async fn openapi_spec() -> Json<utoipa::openapi::OpenApi> {
-    Json(ApiDoc::openapi())
+async fn openapi_specification() -> Json<utoipa::openapi::OpenApi> {
+    Json(MiniApiDocumentation::openapi())
 }
 
-async fn init_schema(pool: &PgPool) -> Result<(), String> {
+async fn init_schema(pool: &PgPool) -> Result<(), StartupError> {
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS registered_bitcoin_address (
             address TEXT PRIMARY KEY,
@@ -161,9 +157,9 @@ async fn init_schema(pool: &PgPool) -> Result<(), String> {
     )
     .execute(pool)
     .await
-    .map_err(|err| {
-        error!(error = %err, "failed to create registered_bitcoin_address table");
-        format!("failed to create registered_bitcoin_address table: {err}")
+    .map_err(|source| {
+        error!(error = %source, "failed to create registered_bitcoin_address table");
+        StartupError::DatabaseConnect(source)
     })?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS token_balance (
@@ -176,9 +172,9 @@ async fn init_schema(pool: &PgPool) -> Result<(), String> {
     )
     .execute(pool)
     .await
-    .map_err(|err| {
-        error!(error = %err, "failed to create token_balance table");
-        format!("failed to create token_balance table: {err}")
+    .map_err(|source| {
+        error!(error = %source, "failed to create token_balance table");
+        StartupError::DatabaseConnect(source)
     })?;
     Ok(())
 }
@@ -186,40 +182,49 @@ async fn init_schema(pool: &PgPool) -> Result<(), String> {
 #[utoipa::path(
     get,
     path = "/health",
-    responses(
-        (status = 200, description = "Service health", body = HealthResponse)
-    )
+    responses((status = 200, description = "Service health", body = HealthStatus))
 )]
-async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse { status: "ok" })
+async fn health() -> Json<HealthStatus> {
+    Json(HealthStatus { status: "ok" })
+}
+
+fn default_rate_timestamp() -> u64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(TIMESTAMP_MIN_SECONDS);
+    now.clamp(TIMESTAMP_MIN_SECONDS, TIMESTAMP_MAX_SECONDS)
 }
 
 #[utoipa::path(
     get,
     path = "/bitcoin/address/{address}",
     params(
-        ("address" = String, Path, description = "Bitcoin address"),
-        ("timestamp" = Option<u64>, Query, description = "Unix timestamp for rate lookup")
+        ("address" = String, Path, description = "Bitcoin address in bech32 format, e.g. bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"),
+        ("timestamp" = Option<u64>, Query, description = "Unix timestamp in seconds for the rate lookup; defaults to the current time")
     ),
     responses(
         (status = 200, description = "Address value", body = AddressValue),
-        (status = 400, description = "Invalid input", body = ErrorBody),
         (status = 404, description = "Address not found", body = ErrorBody),
-        (status = 502, description = "Upstream failure", body = ErrorBody)
+        (status = 422, description = "Invalid input", body = ErrorBody),
+        (status = 503, description = "Upstream failure", body = ErrorBody)
     )
 )]
+#[tracing::instrument(skip(state))]
 async fn bitcoin_address(
     State(state): State<Arc<AppState>>,
     Path(address): Path<String>,
-    Query(query): Query<AddressQuery>,
+    Query(query): Query<AddressValueQuery>,
 ) -> Result<Json<AddressValue>, ApiError> {
-    validate_bitcoin_address(&address).map_err(|_| ApiError::InvalidAddress)?;
-    let timestamp = query.timestamp.unwrap_or(1_710_000_000);
-    validate_timestamp(timestamp).map_err(|_| ApiError::InvalidTimestamp)?;
+    validate_bitcoin_address(&address)
+        .map_err(|err| ApiError::validation("invalid_address", err.to_string()))?;
+    let timestamp = query.timestamp.unwrap_or_else(default_rate_timestamp);
+    validate_timestamp(timestamp)
+        .map_err(|err| ApiError::validation("invalid_timestamp", err.to_string()))?;
     let btc_usdt = fetch_btc_usdt(&state, timestamp).await?;
     let address_amount = lookup_address_amount_sats(&state, &address).await?;
-    let usdt =
-        compute_usdt_from_sats(address_amount, btc_usdt).map_err(|_| ApiError::InvalidRate)?;
+    let usdt = compute_usdt_from_sats(address_amount, btc_usdt)
+        .map_err(|err| ApiError::validation("invalid_rate", err.to_string()))?;
     let token = lookup_token_balances(&state.db, &address).await?;
     Ok(Json(AddressValue {
         address,
@@ -232,22 +237,24 @@ async fn bitcoin_address(
 #[utoipa::path(
     post,
     path = "/bitcoin/addresses",
-    request_body = RegisterAddressRequest,
+    request_body = RegisterAddress,
     responses(
-        (status = 201, description = "Address registered", body = RegisterAddressResponse),
-        (status = 400, description = "Invalid input", body = ErrorBody),
+        (status = 201, description = "Address registered", body = RegisteredAddress),
         (status = 401, description = "Unauthorized", body = ErrorBody),
         (status = 409, description = "Address conflict", body = ErrorBody),
+        (status = 422, description = "Invalid input", body = ErrorBody),
         (status = 503, description = "Storage unavailable", body = ErrorBody)
     ),
     security(("bearer_auth" = []))
 )]
+#[tracing::instrument(skip(state, user, body))]
 async fn register_address(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
-    Json(body): Json<RegisterAddressRequest>,
-) -> Result<(StatusCode, Json<RegisterAddressResponse>), ApiError> {
-    validate_bitcoin_address(&body.address).map_err(|_| ApiError::InvalidAddress)?;
+    Json(body): Json<RegisterAddress>,
+) -> Result<(StatusCode, Json<RegisteredAddress>), ApiError> {
+    validate_bitcoin_address(&body.address)
+        .map_err(|err| ApiError::validation("invalid_address", err.to_string()))?;
     let address = body.address.trim().to_string();
     let owner = user.log_id();
     let existing: Option<(String,)> =
@@ -257,14 +264,11 @@ async fn register_address(
             .await
             .map_err(|err| {
                 error!(error = %err, owner = %owner, "failed to lookup registered address");
-                ApiError::StorageUnavailable
+                ApiError::Internal
             })?;
     if let Some((owner_email,)) = existing {
         if owner_email == user.email {
-            return Ok((
-                StatusCode::CREATED,
-                Json(RegisterAddressResponse { address }),
-            ));
+            return Ok((StatusCode::CREATED, Json(RegisteredAddress { address })));
         }
         return Err(ApiError::Conflict);
     }
@@ -275,40 +279,39 @@ async fn register_address(
         .await
         .map_err(|err| {
             error!(error = %err, owner = %owner, "failed to register bitcoin address");
-            ApiError::StorageUnavailable
+            ApiError::Internal
         })?;
-    Ok((
-        StatusCode::CREATED,
-        Json(RegisterAddressResponse { address }),
-    ))
+    Ok((StatusCode::CREATED, Json(RegisteredAddress { address })))
 }
 
 #[utoipa::path(
     get,
     path = "/bitcoin/addresses",
     responses(
-        (status = 200, description = "Registered addresses", body = AddressListResponse),
+        (status = 200, description = "Registered addresses for the caller, ordered by address, capped at 100", body = RegisteredAddressList),
         (status = 401, description = "Unauthorized", body = ErrorBody),
         (status = 503, description = "Storage unavailable", body = ErrorBody)
     ),
     security(("bearer_auth" = []))
 )]
+#[tracing::instrument(skip(state, user))]
 async fn list_addresses(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
-) -> Result<Json<AddressListResponse>, ApiError> {
+) -> Result<Json<RegisteredAddressList>, ApiError> {
     let owner = user.log_id();
     let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT address FROM registered_bitcoin_address WHERE owner_email = $1 ORDER BY address",
+        "SELECT address FROM registered_bitcoin_address WHERE owner_email = $1 ORDER BY address LIMIT $2",
     )
     .bind(&user.email)
+    .bind(ADDRESS_LIST_LIMIT)
     .fetch_all(&state.db)
     .await
     .map_err(|err| {
         error!(error = %err, owner = %owner, "failed to list registered addresses");
-        ApiError::StorageUnavailable
+        ApiError::Internal
     })?;
-    Ok(Json(AddressListResponse {
+    Ok(Json(RegisteredAddressList {
         addresses: rows.into_iter().map(|row| row.0).collect(),
     }))
 }
@@ -324,6 +327,7 @@ struct BlockstreamChainStats {
     spent_txo_sum: u64,
 }
 
+#[tracing::instrument(skip(state))]
 async fn lookup_address_amount_sats(state: &AppState, address: &str) -> Result<u64, ApiError> {
     let trimmed = address.trim();
     let url = format!(
@@ -332,26 +336,32 @@ async fn lookup_address_amount_sats(state: &AppState, address: &str) -> Result<u
         trimmed
     );
     let response = state.http.get(url).send().await.map_err(|err| {
-        error!(error = %err, address = %trimmed, "blockchain balance request failed");
-        ApiError::BlockchainUnavailable
+        error!(error = %err, address = %trimmed, upstream = "blockchain_api", "balance request failed");
+        ApiError::UpstreamUnavailable {
+            upstream: "blockchain_api",
+        }
     })?;
     if response.status() == StatusCode::NOT_FOUND {
-        return Err(ApiError::AddressNotFound);
+        return Err(ApiError::NotFound);
     }
     if !response.status().is_success() {
-        error!(status = %response.status(), address = %trimmed, "blockchain balance request rejected");
-        return Err(ApiError::BlockchainUnavailable);
+        error!(status = %response.status(), address = %trimmed, upstream = "blockchain_api", "balance request rejected");
+        return Err(ApiError::UpstreamUnavailable {
+            upstream: "blockchain_api",
+        });
     }
     let body: BlockstreamAddressStats = response.json().await.map_err(|err| {
-        error!(error = %err, address = %trimmed, "blockchain balance response parse failed");
-        ApiError::BlockchainUnavailable
+        error!(error = %err, address = %trimmed, upstream = "blockchain_api", "balance response parse failed");
+        ApiError::UpstreamUnavailable {
+            upstream: "blockchain_api",
+        }
     })?;
     let balance = body
         .chain_stats
         .funded_txo_sum
         .saturating_sub(body.chain_stats.spent_txo_sum);
     if balance == 0 {
-        return Err(ApiError::AddressNotFound);
+        return Err(ApiError::NotFound);
     }
     Ok(balance)
 }
@@ -368,101 +378,61 @@ async fn lookup_token_balances(
     .await
     .map_err(|err| {
         error!(error = %err, address = %address, "failed to load token balances");
-        ApiError::StorageUnavailable
+        ApiError::Internal
     })?;
     if rows.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(
-            rows.into_iter()
-                .map(|(token_id, token_name, token_amount)| TokenBalance {
-                    token_id,
-                    token_name,
-                    token_amount: token_amount as u64,
-                })
-                .collect(),
-        ))
+        return Ok(None);
     }
+    let balances = rows
+        .into_iter()
+        .map(|(token_id, token_name, token_amount)| {
+            let token_amount = u64::try_from(token_amount).map_err(|_| {
+                error!(%token_id, token_amount, "token amount out of range");
+                ApiError::Internal
+            })?;
+            Ok(TokenBalance {
+                token_id,
+                token_name,
+                token_amount,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    Ok(Some(balances))
 }
 
+#[tracing::instrument(skip(state))]
 async fn fetch_btc_usdt(state: &AppState, timestamp: u64) -> Result<u64, ApiError> {
     let url = format!(
         "{}/btc/usdt?timestamp={timestamp}",
         state.mcap_url.trim_end_matches('/')
     );
     let response = state.http.get(url).send().await.map_err(|err| {
-        error!(error = %err, timestamp, "mcap request failed");
-        ApiError::McapUnavailable
+        error!(error = %err, timestamp, upstream = "mcap", "rate request failed");
+        ApiError::UpstreamUnavailable { upstream: "mcap" }
     })?;
     if !response.status().is_success() {
-        error!(status = %response.status(), timestamp, "mcap request rejected");
-        return Err(ApiError::McapUnavailable);
+        error!(status = %response.status(), timestamp, upstream = "mcap", "rate request rejected");
+        return Err(ApiError::UpstreamUnavailable { upstream: "mcap" });
     }
-    let body: McapBtcUsdtResponse = response.json().await.map_err(|err| {
-        error!(error = %err, timestamp, "mcap response parse failed");
-        ApiError::McapUnavailable
+    let body: MarketCapRate = response.json().await.map_err(|err| {
+        error!(error = %err, timestamp, upstream = "mcap", "rate response parse failed");
+        ApiError::UpstreamUnavailable { upstream: "mcap" }
     })?;
     if body.btc_usdt == 0 {
-        error!(timestamp, "mcap returned zero btc usdt rate");
-        return Err(ApiError::InvalidRate);
+        error!(timestamp, upstream = "mcap", "received zero btc usdt rate");
+        return Err(ApiError::UpstreamUnavailable { upstream: "mcap" });
     }
     Ok(body.btc_usdt)
 }
 
-#[derive(Debug)]
-enum ApiError {
-    McapUnavailable,
-    BlockchainUnavailable,
-    InvalidAddress,
-    InvalidTimestamp,
-    InvalidRate,
-    AddressNotFound,
-    StorageUnavailable,
-    Conflict,
-}
-
-impl ApiError {
-    fn body(&self) -> ErrorBody {
-        ErrorBody {
-            error: match self {
-                ApiError::McapUnavailable => "mcap unavailable",
-                ApiError::BlockchainUnavailable => "blockchain unavailable",
-                ApiError::InvalidAddress => "invalid address",
-                ApiError::InvalidTimestamp => "invalid timestamp",
-                ApiError::InvalidRate => "invalid btc usdt rate",
-                ApiError::AddressNotFound => "address balance not found",
-                ApiError::StorageUnavailable => "storage unavailable",
-                ApiError::Conflict => "address already registered",
-            }
-            .into(),
-        }
-    }
-}
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        let body = self.body();
-        let status = match self {
-            ApiError::McapUnavailable | ApiError::BlockchainUnavailable | ApiError::InvalidRate => {
-                StatusCode::BAD_GATEWAY
-            }
-            ApiError::InvalidAddress | ApiError::InvalidTimestamp => StatusCode::BAD_REQUEST,
-            ApiError::AddressNotFound => StatusCode::NOT_FOUND,
-            ApiError::StorageUnavailable => StatusCode::SERVICE_UNAVAILABLE,
-            ApiError::Conflict => StatusCode::CONFLICT,
-        };
-        (status, Json(body)).into_response()
-    }
-}
-
 #[cfg(test)]
 mod openapi_tests {
-    use super::ApiDoc;
+    use super::MiniApiDocumentation;
     use utoipa::OpenApi;
 
     #[test]
     fn openapi_lists_public_paths() {
-        let doc = ApiDoc::openapi();
+        let doc = MiniApiDocumentation::openapi();
         assert!(doc.paths.paths.contains_key("/health"));
         assert!(doc.paths.paths.contains_key("/bitcoin/address/{address}"));
     }

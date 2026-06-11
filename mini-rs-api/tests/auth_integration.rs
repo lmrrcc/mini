@@ -1,11 +1,13 @@
-use mini_rs_api::api::AddressListResponse;
-use reqwest::Client;
+use mini_rs_api::api::RegisteredAddressList;
 use test_it_core::prelude::*;
 
 fn postgres_integration_url(host: &str, port: u16) -> String {
-    let user = std::env::var("TEST_IT_MINI_DB_USER").expect("TEST_IT_MINI_DB_USER");
-    let password = std::env::var("TEST_IT_MINI_DB_PASSWORD").expect("TEST_IT_MINI_DB_PASSWORD");
-    let database = std::env::var("TEST_IT_MINI_DB_NAME").expect("TEST_IT_MINI_DB_NAME");
+    let user = std::env::var("TEST_IT_MINI_DB_USER")
+        .expect("TEST_IT_MINI_DB_USER must be set by the test environment");
+    let password = std::env::var("TEST_IT_MINI_DB_PASSWORD")
+        .expect("TEST_IT_MINI_DB_PASSWORD must be set by the test environment");
+    let database = std::env::var("TEST_IT_MINI_DB_NAME")
+        .expect("TEST_IT_MINI_DB_NAME must be set by the test environment");
     format!("postgres://{user}:{password}@{host}:{port}/{database}")
 }
 
@@ -28,8 +30,8 @@ async fn mini_project_auth_suite_register_address_rest_test(env: TestEnv) {
         .send()
         .await;
     list.assert_status(200);
-    let payload: AddressListResponse =
-        serde_json::from_str(list.response_body_text()).expect("list json");
+    let payload: RegisteredAddressList = serde_json::from_str(list.response_body_text())
+        .expect("address list response must match RegisteredAddressList schema");
     assert!(payload.addresses.iter().any(|entry| entry == address));
 }
 
@@ -46,15 +48,14 @@ async fn mini_project_auth_suite_list_addresses_unauthorized_test(env: TestEnv) 
 
 #[test_it(scope = "mini_auth")]
 async fn mini_project_auth_suite_list_addresses_invalid_bearer_test(env: TestEnv) {
-    let api = env.project("mini").service("api")?;
-    let base = api.url().to_string();
-    let resp = Client::new()
-        .get(format!("{base}/bitcoin/addresses"))
-        .header("authorization", "Bearer invalid-token")
+    let resp = env
+        .project("mini")
+        .service("api")?
+        .get("/bitcoin/addresses")
+        .bearer("invalid-token")
         .send()
-        .await
-        .expect("request");
-    assert_eq!(resp.status(), 401);
+        .await;
+    resp.assert_status(401);
 }
 
 #[test_it(scope = "mini_auth", auth = "okta")]
@@ -67,7 +68,7 @@ async fn mini_project_auth_suite_register_invalid_address_test(env: TestEnv) {
         .json_body(&body)?
         .send()
         .await;
-    resp.assert_status(400);
+    resp.assert_status(422);
 }
 
 #[test_it(scope = "mini_auth", auth = "okta")]
@@ -112,7 +113,7 @@ async fn mini_project_auth_suite_register_address_conflict_test(env: TestEnv) {
     let database_url = postgres_integration_url(&host, port);
     let pool = sqlx::PgPool::connect(&database_url)
         .await
-        .expect("postgres connect");
+        .expect("postgres must be reachable for conflict seeding");
     sqlx::query(
         "INSERT INTO registered_bitcoin_address (address, owner_email) VALUES ($1, $2) ON CONFLICT (address) DO NOTHING",
     )
@@ -120,7 +121,7 @@ async fn mini_project_auth_suite_register_address_conflict_test(env: TestEnv) {
     .bind("other@example.com")
     .execute(&pool)
     .await
-    .expect("seed address");
+    .expect("conflict seed row must insert");
     pool.close().await;
     let body = serde_json::json!({ "address": address });
     let resp = env

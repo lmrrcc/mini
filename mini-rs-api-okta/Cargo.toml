@@ -13,6 +13,7 @@ name = "mini-rs-api-okta"
 path = "src/main.rs"
 
 [dependencies]
+thiserror = "1"
 axum = "0.8"
 base64 = "0.22"
 jsonwebtoken = "9"

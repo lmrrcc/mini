@@ -46,14 +46,46 @@ pub struct OktaConfig {
     pub jwk: PublishedJwk,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum StartupError {
+    #[error("missing required environment variable {name}")]
+    MissingEnvironmentVariable { name: String },
+    #[error("OKTA_ALLOWED_REDIRECT_URIS must list at least one redirect URI")]
+    EmptyRedirectAllowlist,
+    #[error("invalid {name}: must be a positive integer number of seconds")]
+    InvalidTtl { name: String },
+    #[error("invalid OKTA_JWT_RSA_PRIVATE_KEY_PEM: {0}")]
+    InvalidConfiguredKey(String),
+    #[error("failed to generate RSA signing key: {0}")]
+    KeyGeneration(String),
+    #[error("failed to prepare RSA signing material: {0}")]
+    SigningMaterial(String),
+    #[error("missing OKTA_JWT_RSA_PRIVATE_KEY_PEM; set MINI_DEV_EPHEMERAL_JWT=1 for an ephemeral development key")]
+    MissingSigningKey,
+    #[error("bind {address}: {source}")]
+    Bind {
+        address: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("serve: {0}")]
+    Serve(#[source] std::io::Error),
+}
+
 #[derive(Clone, Serialize, utoipa::ToSchema)]
 pub struct PublishedJwk {
-    pub kty: String,
-    pub kid: String,
-    pub alg: String,
-    pub key_use: String,
-    pub n: String,
-    pub e: String,
+    #[serde(rename = "kty")]
+    pub key_type: String,
+    #[serde(rename = "kid")]
+    pub key_id: String,
+    #[serde(rename = "alg")]
+    pub algorithm: String,
+    #[serde(rename = "use")]
+    pub key_usage: String,
+    #[serde(rename = "n")]
+    pub modulus: String,
+    #[serde(rename = "e")]
+    pub exponent: String,
 }
 
 #[derive(Clone)]
@@ -71,7 +103,7 @@ struct RefreshTokenRecord {
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
-struct HealthResponse {
+struct HealthStatus {
     status: &'static str,
 }
 
@@ -87,7 +119,7 @@ struct AuthorizeQuery {
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
-struct TokenForm {
+struct TokenRequestForm {
     grant_type: String,
     client_id: Option<String>,
     client_secret: Option<String>,
@@ -98,7 +130,7 @@ struct TokenForm {
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
-struct TokenResponse {
+struct IssuedTokens {
     access_token: String,
     token_type: &'static str,
     expires_in: u64,
@@ -107,7 +139,7 @@ struct TokenResponse {
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
-struct UserInfoResponse {
+struct UserProfile {
     sub: String,
     email: String,
 }
@@ -124,7 +156,7 @@ struct JwtClaims {
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
-struct KeysResponse {
+struct JsonWebKeySet {
     keys: Vec<PublishedJwk>,
 }
 
@@ -138,18 +170,18 @@ struct ErrorBody {
 #[openapi(
     paths(health, token, userinfo, keys),
     components(schemas(
-        HealthResponse,
-        TokenResponse,
-        UserInfoResponse,
+        HealthStatus,
+        IssuedTokens,
+        UserProfile,
         ErrorBody,
         PublishedJwk,
-        KeysResponse
+        JsonWebKeySet
     )),
     info(title = "mini-rs-api-okta", version = "1.0.0")
 )]
-struct ApiDoc;
+struct OktaApiDocumentation;
 
-pub fn router() -> Result<Router, String> {
+pub fn router() -> Result<Router, StartupError> {
     Ok(router_with_state(build_state()?))
 }
 
@@ -160,18 +192,19 @@ pub fn router_with_state(state: AppState) -> Router {
         .route("/oauth2/default/v1/token", post(token))
         .route("/oauth2/default/v1/userinfo", get(userinfo))
         .route("/oauth2/default/v1/keys", get(keys))
-        .route("/api-docs/openapi.json", get(openapi_spec))
+        .route("/api-docs/openapi.json", get(openapi_specification))
+        .layer(axum::Extension(security::SecurityHeadersConfig::from_env()))
         .layer(middleware::from_fn(security::apply_security_headers))
         .with_state(Arc::new(state))
 }
 
-async fn openapi_spec() -> Json<utoipa::openapi::OpenApi> {
-    Json(ApiDoc::openapi())
+async fn openapi_specification() -> Json<utoipa::openapi::OpenApi> {
+    Json(OktaApiDocumentation::openapi())
 }
 
-pub fn build_state() -> Result<AppState, String> {
-    let access_secs = env_u64("OKTA_ACCESS_TTL_SECS", 3600);
-    let refresh_secs = env_u64("OKTA_REFRESH_TTL_SECS", 28800);
+pub fn build_state() -> Result<AppState, StartupError> {
+    let access_secs = env_u64("OKTA_ACCESS_TTL_SECS", 3600)?;
+    let refresh_secs = env_u64("OKTA_REFRESH_TTL_SECS", 28800)?;
     let (jwt_encoding_key, jwt_decoding_key, jwk) = load_signing_material()?;
     Ok(AppState {
         config: OktaConfig {
@@ -194,8 +227,8 @@ pub fn build_state() -> Result<AppState, String> {
     })
 }
 
-fn required_env(name: &str) -> Result<String, String> {
-    std::env::var(name).map_err(|_| format!("missing required environment variable {name}"))
+fn required_env(name: &str) -> Result<String, StartupError> {
+    std::env::var(name).map_err(|_| StartupError::MissingEnvironmentVariable { name: name.into() })
 }
 
 fn env_flag(name: &str) -> bool {
@@ -205,7 +238,7 @@ fn env_flag(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn parse_redirect_allowlist() -> Result<Vec<String>, String> {
+fn parse_redirect_allowlist() -> Result<Vec<String>, StartupError> {
     let raw = required_env("OKTA_ALLOWED_REDIRECT_URIS")?;
     let entries: Vec<String> = raw
         .split(',')
@@ -214,45 +247,45 @@ fn parse_redirect_allowlist() -> Result<Vec<String>, String> {
         .map(|entry| entry.trim_end_matches('/').to_string())
         .collect();
     if entries.is_empty() {
-        return Err("OKTA_ALLOWED_REDIRECT_URIS must list at least one redirect URI".into());
+        return Err(StartupError::EmptyRedirectAllowlist);
     }
     Ok(entries)
 }
 
-fn load_signing_material() -> Result<(EncodingKey, DecodingKey, PublishedJwk), String> {
+fn load_signing_material() -> Result<(EncodingKey, DecodingKey, PublishedJwk), StartupError> {
     if let Ok(pem) = std::env::var("OKTA_JWT_RSA_PRIVATE_KEY_PEM") {
         let private_key = RsaPrivateKey::from_pkcs8_pem(&pem)
-            .map_err(|err| format!("invalid OKTA_JWT_RSA_PRIVATE_KEY_PEM: {err}"))?;
+            .map_err(|err| StartupError::InvalidConfiguredKey(err.to_string()))?;
         return build_signing_material(&private_key, "configured-rsa");
     }
     if env_flag("MINI_DEV_EPHEMERAL_JWT") {
         let mut rng = OsRng;
         let private_key = RsaPrivateKey::new(&mut rng, 2048)
-            .map_err(|err| format!("failed to generate RSA signing key: {err}"))?;
+            .map_err(|err| StartupError::KeyGeneration(err.to_string()))?;
         return build_signing_material(&private_key, "generated-rsa");
     }
-    Err("missing OKTA_JWT_RSA_PRIVATE_KEY_PEM; set MINI_DEV_EPHEMERAL_JWT=1 for ephemeral dev key".into())
+    Err(StartupError::MissingSigningKey)
 }
 
 fn build_signing_material(
     private_key: &RsaPrivateKey,
-    kid: &str,
-) -> Result<(EncodingKey, DecodingKey, PublishedJwk), String> {
+    key_id: &str,
+) -> Result<(EncodingKey, DecodingKey, PublishedJwk), StartupError> {
     let pem = private_key
         .to_pkcs8_pem(LineEnding::LF)
-        .map_err(|err| format!("failed to encode RSA private key: {err}"))?;
+        .map_err(|err| StartupError::SigningMaterial(err.to_string()))?;
     let encoding_key = EncodingKey::from_rsa_pem(pem.as_bytes())
-        .map_err(|err| format!("failed to load RSA encoding key: {err}"))?;
+        .map_err(|err| StartupError::SigningMaterial(err.to_string()))?;
     let decoding_key = DecodingKey::from_rsa_pem(pem.as_bytes())
-        .map_err(|err| format!("failed to load RSA decoding key: {err}"))?;
+        .map_err(|err| StartupError::SigningMaterial(err.to_string()))?;
     let public_key = private_key.to_public_key();
     let jwk = PublishedJwk {
-        kty: "RSA".into(),
-        kid: kid.into(),
-        alg: "RS256".into(),
-        key_use: "sig".into(),
-        n: base64_url(&public_key.n().to_bytes_be()),
-        e: base64_url(&public_key.e().to_bytes_be()),
+        key_type: "RSA".into(),
+        key_id: key_id.into(),
+        algorithm: "RS256".into(),
+        key_usage: "sig".into(),
+        modulus: base64_url(&public_key.n().to_bytes_be()),
+        exponent: base64_url(&public_key.e().to_bytes_be()),
     };
     Ok((encoding_key, decoding_key, jwk))
 }
@@ -261,11 +294,14 @@ fn base64_url(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
+fn env_u64(name: &str, default: u64) -> Result<u64, StartupError> {
+    match std::env::var(name) {
+        Ok(raw) => raw
+            .trim()
+            .parse()
+            .map_err(|_| StartupError::InvalidTtl { name: name.into() }),
+        Err(_) => Ok(default),
+    }
 }
 
 fn now_epoch() -> u64 {
@@ -310,10 +346,10 @@ fn validate_redirect_uri(config: &OktaConfig, redirect_uri: &str) -> Result<(), 
 #[utoipa::path(
     get,
     path = "/health",
-    responses((status = 200, description = "Service health", body = HealthResponse))
+    responses((status = 200, description = "Service health", body = HealthStatus))
 )]
-async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse { status: "ok" })
+async fn health() -> Json<HealthStatus> {
+    Json(HealthStatus { status: "ok" })
 }
 
 fn subject_log_id(email: &str) -> String {
@@ -323,6 +359,7 @@ fn subject_log_id(email: &str) -> String {
     format!("subject:{:016x}", hasher.finish())
 }
 
+#[tracing::instrument(skip(state, query))]
 async fn authorize(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AuthorizeQuery>,
@@ -370,10 +407,12 @@ async fn authorize(
 
 fn urlencoding_single(value: &str) -> String {
     value
-        .chars()
-        .map(|c| match c {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' => c.to_string(),
-            _ => format!("%{:02X}", c as u8),
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
         })
         .collect()
 }
@@ -382,15 +421,16 @@ fn urlencoding_single(value: &str) -> String {
     post,
     path = "/oauth2/default/v1/token",
     responses(
-        (status = 200, description = "Token issued", body = TokenResponse),
+        (status = 200, description = "Token issued", body = IssuedTokens),
         (status = 400, description = "Invalid request", body = ErrorBody),
         (status = 401, description = "Invalid client", body = ErrorBody)
     )
 )]
+#[tracing::instrument(skip(state, form))]
 async fn token(
     State(state): State<Arc<AppState>>,
-    Form(form): Form<TokenForm>,
-) -> Result<Json<TokenResponse>, ApiError> {
+    Form(form): Form<TokenRequestForm>,
+) -> Result<Json<IssuedTokens>, ApiError> {
     match form.grant_type.as_str() {
         "authorization_code" => token_authorization_code(&state, &form).await,
         "refresh_token" => token_refresh(&state, &form).await,
@@ -401,8 +441,8 @@ async fn token(
 
 async fn token_authorization_code(
     state: &AppState,
-    form: &TokenForm,
-) -> Result<Json<TokenResponse>, ApiError> {
+    form: &TokenRequestForm,
+) -> Result<Json<IssuedTokens>, ApiError> {
     let client_id = form.client_id.as_deref().ok_or(ApiError::InvalidClient)?;
     let client_secret = form
         .client_secret
@@ -438,8 +478,8 @@ async fn token_authorization_code(
 
 async fn token_refresh(
     state: &AppState,
-    form: &TokenForm,
-) -> Result<Json<TokenResponse>, ApiError> {
+    form: &TokenRequestForm,
+) -> Result<Json<IssuedTokens>, ApiError> {
     let client_id = form.client_id.as_deref().ok_or(ApiError::InvalidClient)?;
     let client_secret = form
         .client_secret
@@ -468,8 +508,8 @@ async fn token_refresh(
 
 async fn token_test_it(
     state: &AppState,
-    form: &TokenForm,
-) -> Result<Json<TokenResponse>, ApiError> {
+    form: &TokenRequestForm,
+) -> Result<Json<IssuedTokens>, ApiError> {
     if !state.config.enable_test_it_grant {
         return Err(ApiError::UnsupportedGrant);
     }
@@ -489,14 +529,29 @@ async fn token_test_it(
     issue_tokens(state, email).await
 }
 
+fn constant_time_eq(left: &str, right: &str) -> bool {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut difference = 0u8;
+    for (a, b) in left.iter().zip(right.iter()) {
+        difference |= a ^ b;
+    }
+    difference == 0
+}
+
 fn validate_client(state: &AppState, client_id: &str, client_secret: &str) -> Result<(), ApiError> {
-    if client_id != state.config.client_id || client_secret != state.config.client_secret {
+    let id_matches = constant_time_eq(client_id, &state.config.client_id);
+    let secret_matches = constant_time_eq(client_secret, &state.config.client_secret);
+    if !id_matches || !secret_matches {
         return Err(ApiError::InvalidClient);
     }
     Ok(())
 }
 
-async fn issue_tokens(state: &AppState, email: &str) -> Result<Json<TokenResponse>, ApiError> {
+async fn issue_tokens(state: &AppState, email: &str) -> Result<Json<IssuedTokens>, ApiError> {
     let now = now_epoch();
     let access_expires = now + state.config.access_ttl.as_secs();
     let sub = format!("user:{email}");
@@ -510,7 +565,7 @@ async fn issue_tokens(state: &AppState, email: &str) -> Result<Json<TokenRespons
         jti: uuid::Uuid::new_v4().to_string(),
     };
     let mut header = Header::new(Algorithm::RS256);
-    header.kid = Some(state.config.jwk.kid.clone());
+    header.kid = Some(state.config.jwk.key_id.clone());
     let access_token = encode(&header, &claims, &state.config.jwt_encoding_key).map_err(|err| {
         tracing::error!(error = %err, subject = %subject_log_id(email), "failed to encode access token");
         ApiError::ServerError
@@ -527,7 +582,7 @@ async fn issue_tokens(state: &AppState, email: &str) -> Result<Json<TokenRespons
             },
         );
     }
-    Ok(Json(TokenResponse {
+    Ok(Json(IssuedTokens {
         access_token,
         token_type: "Bearer",
         expires_in: state.config.access_ttl.as_secs(),
@@ -540,16 +595,17 @@ async fn issue_tokens(state: &AppState, email: &str) -> Result<Json<TokenRespons
     get,
     path = "/oauth2/default/v1/userinfo",
     responses(
-        (status = 200, description = "User profile", body = UserInfoResponse),
+        (status = 200, description = "User profile", body = UserProfile),
         (status = 401, description = "Unauthorized", body = ErrorBody)
     )
 )]
+#[tracing::instrument(skip(state, headers))]
 async fn userinfo(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-) -> Result<Json<UserInfoResponse>, ApiError> {
+) -> Result<Json<UserProfile>, ApiError> {
     let email = email_from_bearer(&state, &headers)?;
-    Ok(Json(UserInfoResponse {
+    Ok(Json(UserProfile {
         sub: format!("user:{email}"),
         email,
     }))
@@ -558,10 +614,10 @@ async fn userinfo(
 #[utoipa::path(
     get,
     path = "/oauth2/default/v1/keys",
-    responses((status = 200, description = "JWKS", body = KeysResponse))
+    responses((status = 200, description = "JWKS", body = JsonWebKeySet))
 )]
-async fn keys(State(state): State<Arc<AppState>>) -> Json<KeysResponse> {
-    Json(KeysResponse {
+async fn keys(State(state): State<Arc<AppState>>) -> Json<JsonWebKeySet> {
+    Json(JsonWebKeySet {
         keys: vec![state.config.jwk.clone()],
     })
 }
@@ -671,7 +727,7 @@ mod tests {
     #[tokio::test]
     async fn test_it_grant_issues_token_when_enabled() {
         let state = test_state();
-        let form = TokenForm {
+        let form = TokenRequestForm {
             grant_type: "test_it".into(),
             client_id: Some(state.config.client_id.clone()),
             client_secret: Some(state.config.client_secret.clone()),
@@ -689,7 +745,7 @@ mod tests {
     #[tokio::test]
     async fn refresh_rotates_tokens() {
         let state = test_state();
-        let form = TokenForm {
+        let form = TokenRequestForm {
             grant_type: "test_it".into(),
             client_id: Some(state.config.client_id.clone()),
             client_secret: Some(state.config.client_secret.clone()),
@@ -699,7 +755,7 @@ mod tests {
             email: Some(state.config.allowed_email.clone()),
         };
         let Json(first) = token_test_it(&state, &form).await.expect("first");
-        let refresh_form = TokenForm {
+        let refresh_form = TokenRequestForm {
             grant_type: "refresh_token".into(),
             client_id: Some(state.config.client_id.clone()),
             client_secret: Some(state.config.client_secret.clone()),
@@ -730,7 +786,7 @@ mod tests {
     #[tokio::test]
     async fn token_test_it_rejects_bad_client_secret() {
         let state = test_state();
-        let form = TokenForm {
+        let form = TokenRequestForm {
             grant_type: "test_it".into(),
             client_id: Some(state.config.client_id.clone()),
             client_secret: Some("wrong-secret".into()),
@@ -746,7 +802,7 @@ mod tests {
     #[tokio::test]
     async fn token_test_it_rejects_disallowed_email() {
         let state = test_state();
-        let form = TokenForm {
+        let form = TokenRequestForm {
             grant_type: "test_it".into(),
             client_id: Some(state.config.client_id.clone()),
             client_secret: Some(state.config.client_secret.clone()),

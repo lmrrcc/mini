@@ -13,6 +13,7 @@ use serde::Deserialize;
 use tracing::warn;
 
 use crate::api::AppState;
+use crate::error::JwksError;
 
 #[derive(Clone)]
 pub struct JwtSettings {
@@ -38,53 +39,69 @@ impl AuthUser {
 }
 
 #[derive(Deserialize)]
-struct KeysResponse {
-    keys: Vec<JwkKey>,
+struct JsonWebKeySet {
+    keys: Vec<JsonWebKey>,
 }
 
 #[derive(Deserialize)]
-struct JwkKey {
-    kty: String,
-    alg: Option<String>,
-    n: Option<String>,
-    e: Option<String>,
+struct JsonWebKey {
+    #[serde(rename = "kty")]
+    key_type: String,
+    #[serde(rename = "alg")]
+    algorithm: Option<String>,
+    #[serde(rename = "n")]
+    modulus: Option<String>,
+    #[serde(rename = "e")]
+    exponent: Option<String>,
 }
 
+#[tracing::instrument(skip(http, audience))]
 pub async fn load_jwt_settings(
     http: &Client,
     issuer: &str,
     audience: String,
-) -> Result<JwtSettings, String> {
+) -> Result<JwtSettings, JwksError> {
     let issuer = issuer.trim().trim_end_matches('/').to_string();
-    let url = jwks_url(&issuer)?;
-    let response = http
-        .get(&url)
-        .send()
-        .await
-        .map_err(|err| format!("failed to fetch JWKS from {url}: {err}"))?;
+    let url = jwks_url(&issuer);
+    let response = http.get(&url).send().await.map_err(|source| {
+        warn!(error = %source, %url, "jwks fetch failed");
+        JwksError::Fetch {
+            url: url.clone(),
+            source,
+        }
+    })?;
     if !response.status().is_success() {
-        return Err(format!(
-            "JWKS endpoint {url} returned {}",
-            response.status()
-        ));
+        warn!(%url, status = %response.status(), "jwks endpoint returned error status");
+        return Err(JwksError::UpstreamStatus {
+            url,
+            status: response.status(),
+        });
     }
-    let body: KeysResponse = response
-        .json()
-        .await
-        .map_err(|err| format!("failed to parse JWKS from {url}: {err}"))?;
+    let body: JsonWebKeySet = response.json().await.map_err(|source| {
+        warn!(error = %source, %url, "jwks parse failed");
+        JwksError::Parse {
+            url: url.clone(),
+            source,
+        }
+    })?;
     let key = body
         .keys
         .into_iter()
-        .find(|entry| entry.kty == "RSA" && entry.alg.as_deref() == Some("RS256"))
-        .ok_or_else(|| format!("JWKS from {url} missing RS256 RSA key"))?;
-    let n = key
-        .n
-        .ok_or_else(|| format!("JWKS from {url} missing modulus"))?;
-    let e = key
-        .e
-        .ok_or_else(|| format!("JWKS from {url} missing exponent"))?;
-    let decoding_key = DecodingKey::from_rsa_components(&n, &e)
-        .map_err(|err| format!("invalid JWKS RSA components from {url}: {err}"))?;
+        .find(|entry| entry.key_type == "RSA" && entry.algorithm.as_deref() == Some("RS256"))
+        .ok_or_else(|| JwksError::MissingKey { url: url.clone() })?;
+    let modulus = key
+        .modulus
+        .ok_or_else(|| JwksError::MissingModulus { url: url.clone() })?;
+    let exponent = key
+        .exponent
+        .ok_or_else(|| JwksError::MissingExponent { url: url.clone() })?;
+    let decoding_key =
+        DecodingKey::from_rsa_components(&modulus, &exponent).map_err(|source| {
+            JwksError::InvalidComponents {
+                url: url.clone(),
+                source,
+            }
+        })?;
     Ok(JwtSettings {
         decoding_key,
         issuer,
@@ -92,14 +109,14 @@ pub async fn load_jwt_settings(
     })
 }
 
-fn jwks_url(issuer: &str) -> Result<String, String> {
+fn jwks_url(issuer: &str) -> String {
     if let Ok(url) = std::env::var("OKTA_JWKS_URL") {
         let trimmed = url.trim();
         if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
+            return trimmed.to_string();
         }
     }
-    Ok(format!("{issuer}/v1/keys"))
+    format!("{issuer}/v1/keys")
 }
 
 pub async fn require_jwt(
@@ -136,7 +153,7 @@ fn bearer_token(headers: &axum::http::HeaderMap) -> Option<String> {
 fn unauthorized() -> Response {
     (
         StatusCode::UNAUTHORIZED,
-        Json(serde_json::json!({ "error": "unauthorized" })),
+        Json(serde_json::json!({ "error": { "code": "unauthorized", "message": "missing or invalid bearer token" } })),
     )
         .into_response()
 }

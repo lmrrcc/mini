@@ -13,6 +13,7 @@ name = "mini-rs-lib-mcap"
 path = "src/main.rs"
 
 [dependencies]
+thiserror = "1"
 axum = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }

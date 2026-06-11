@@ -1,13 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { ApiError, exchangeAuthorizationCode } from "../apiClient";
 import { appCallbackUrl, oktaApiBase, oktaClientId, oktaClientSecret } from "../config";
-
-type TokenResponse = {
-  access_token: string;
-  token_type: string;
-  expires_in: number;
-};
 
 export function CallbackPage() {
   const [search] = useSearchParams();
@@ -15,61 +10,46 @@ export function CallbackPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const oauthError = search.get("error");
-    if (oauthError) {
-      setError("Sign-in was denied");
+    if (search.get("error")) {
+      setError("Sign-in was denied.");
       return;
     }
     const code = search.get("code");
     if (!code) {
-      setError("Missing authorization code");
+      setError("The sign-in response was missing an authorization code.");
       return;
     }
-    let active = true;
-    const tokenUrl = `${oktaApiBase()}/oauth2/default/v1/token`;
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: oktaClientId(),
-      client_secret: oktaClientSecret(),
+    const controller = new AbortController();
+    exchangeAuthorizationCode(oktaApiBase(), {
+      clientId: oktaClientId(),
+      clientSecret: oktaClientSecret(),
       code,
-      redirect_uri: appCallbackUrl(),
-    });
-    fetch(tokenUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
+      redirectUri: appCallbackUrl(),
     })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error("token exchange failed");
-        }
-        return (await response.json()) as TokenResponse;
-      })
-      .then((token) => {
-        if (!active) {
+      .then((tokens) => {
+        if (controller.signal.aborted) {
           return;
         }
         const hash = new URLSearchParams({
-          access_token: token.access_token,
-          token_type: token.token_type,
-          expires_in: String(token.expires_in),
+          access_token: tokens.accessToken,
+          token_type: tokens.tokenType,
+          expires_in: String(tokens.expiresInSeconds),
         });
         navigate(`/app#${hash.toString()}`, { replace: true });
       })
-      .catch(() => {
-        if (active) {
-          setError("Token exchange failed");
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) {
+          return;
         }
+        setError(cause instanceof ApiError ? cause.message : "Sign-in could not be completed.");
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [navigate, search]);
 
   if (error) {
     return (
       <main>
-        <p>{error}</p>
+        <p role="alert">{error}</p>
         <Link to="/login">Back</Link>
       </main>
     );

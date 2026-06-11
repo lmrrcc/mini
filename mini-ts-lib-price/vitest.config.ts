@@ -1,17 +1,17 @@
 import { defineConfig } from "vitest/config";
 
-const jsonReport = process.env.VITEST_JSON_REPORT;
-const coverageDir = process.env.VITEST_COVERAGE_DIR;
+const jsonReportOutputFile = process.env.VITEST_JSON_REPORT;
+const coverageReportsDirectory = process.env.VITEST_COVERAGE_DIR;
 
 export default defineConfig({
   test: {
     environment: "node",
-    reporters: jsonReport ? ["default", "json"] : ["default"],
-    outputFile: jsonReport ? { json: jsonReport } : undefined,
+    reporters: jsonReportOutputFile ? ["default", "json"] : ["default"],
+    outputFile: jsonReportOutputFile ? { json: jsonReportOutputFile } : undefined,
     coverage: {
       provider: "v8",
-      enabled: Boolean(coverageDir),
-      reportsDirectory: coverageDir ?? "coverage",
+      enabled: Boolean(coverageReportsDirectory),
+      reportsDirectory: coverageReportsDirectory ?? "coverage",
       reporter: ["lcov", "text"],
     },
   },

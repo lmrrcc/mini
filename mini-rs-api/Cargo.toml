@@ -13,6 +13,7 @@ name = "mini-rs-api"
 path = "src/main.rs"
 
 [dependencies]
+thiserror = "1"
 axum = "0.8"
 jsonwebtoken = "9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

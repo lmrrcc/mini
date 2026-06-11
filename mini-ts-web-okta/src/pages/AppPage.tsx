@@ -1,13 +1,25 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { ApiError, createMiniApiClient } from "../apiClient";
 import { miniApiBase } from "../config";
 
-const defaultAddress = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+const DEFAULT_ADDRESS = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+
+type AddressListState =
+  | { phase: "idle" }
+  | { phase: "loading" }
+  | { phase: "loaded"; addresses: string[] }
+  | { phase: "error"; message: string };
+
+type RegistrationState =
+  | { phase: "idle" }
+  | { phase: "submitting" }
+  | { phase: "registered" }
+  | { phase: "error"; message: string };
 
 function readAccessToken(): string | null {
-  const hash = new URLSearchParams(window.location.hash.slice(1));
-  const fromHash = hash.get("access_token");
+  const fromHash = new URLSearchParams(window.location.hash.slice(1)).get("access_token");
   if (fromHash) {
     return fromHash;
   }
@@ -16,76 +28,57 @@ function readAccessToken(): string | null {
 
 export function AppPage() {
   const navigate = useNavigate();
-  const [token, setToken] = useState<string | null>(null);
-  const [address, setAddress] = useState(defaultAddress);
-  const [status, setStatus] = useState("");
-  const [addresses, setAddresses] = useState<string[]>([]);
-  const [listState, setListState] = useState<"idle" | "loaded" | "error">("idle");
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [address, setAddress] = useState(DEFAULT_ADDRESS);
+  const [registration, setRegistration] = useState<RegistrationState>({ phase: "idle" });
+  const [addressList, setAddressList] = useState<AddressListState>({ phase: "idle" });
 
   useEffect(() => {
-    const accessToken = readAccessToken();
-    if (!accessToken) {
+    const token = readAccessToken();
+    if (!token) {
       navigate("/login", { replace: true });
       return;
     }
-    sessionStorage.setItem("access_token", accessToken);
-    setToken(accessToken);
+    sessionStorage.setItem("access_token", token);
+    setAccessToken(token);
   }, [navigate]);
 
   useEffect(() => {
-    if (!token) {
+    if (!accessToken) {
       return;
     }
-    let active = true;
-    setListState("idle");
-    fetch(`${miniApiBase()}/bitcoin/addresses`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error("list failed");
-        }
-        return (await response.json()) as { addresses: string[] };
-      })
-      .then((data) => {
-        if (!active) {
+    const controller = new AbortController();
+    setAddressList({ phase: "loading" });
+    const client = createMiniApiClient(miniApiBase(), accessToken);
+    client
+      .listAddresses(controller.signal)
+      .then((data) => setAddressList({ phase: "loaded", addresses: data.addresses }))
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) {
           return;
         }
-        setAddresses(data.addresses ?? []);
-        setListState("loaded");
-      })
-      .catch(() => {
-        if (active) {
-          setListState("error");
-        }
+        const message = error instanceof ApiError ? error.message : "Could not load addresses.";
+        setAddressList({ phase: "error", message });
       });
-    return () => {
-      active = false;
-    };
-  }, [token, status]);
+    return () => controller.abort();
+  }, [accessToken, registration]);
 
   async function onRegister(event: FormEvent) {
     event.preventDefault();
-    if (!token) {
+    if (!accessToken) {
       return;
     }
-    setStatus("Registering…");
-    const response = await fetch(`${miniApiBase()}/bitcoin/addresses`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ address }),
-    });
-    if (response.status === 201) {
-      setStatus("Registered");
-      return;
+    setRegistration({ phase: "submitting" });
+    try {
+      await createMiniApiClient(miniApiBase(), accessToken).registerAddress(address);
+      setRegistration({ phase: "registered" });
+    } catch (error: unknown) {
+      const message = error instanceof ApiError ? error.message : "Registration failed.";
+      setRegistration({ phase: "error", message });
     }
-    setStatus(`Failed: ${response.status}`);
   }
 
-  if (!token) {
+  if (!accessToken) {
     return (
       <main>
         <p data-testid="auth-state">Checking session…</p>
@@ -104,29 +97,51 @@ export function AppPage() {
           value={address}
           onChange={(event) => setAddress(event.target.value)}
         />
-        <button type="submit" data-testid="register-address">
-          Register address
+        <button
+          type="submit"
+          data-testid="register-address"
+          disabled={registration.phase === "submitting"}
+        >
+          {registration.phase === "submitting" ? "Registering…" : "Register address"}
         </button>
       </form>
       <div
         data-testid="register-status"
-        data-status={status === "Registered" ? "success" : undefined}
+        data-status={registration.phase === "registered" ? "success" : undefined}
+        role="status"
       >
-        {status === "Registered" ? (
+        {registration.phase === "registered" ? (
           <span data-testid="register-success">Registered</span>
-        ) : (
-          status
-        )}
+        ) : registration.phase === "error" ? (
+          <span data-testid="register-error" role="alert">
+            {registration.message}
+          </span>
+        ) : registration.phase === "submitting" ? (
+          "Registering…"
+        ) : null}
       </div>
       <ul
         data-testid="address-list"
-        data-loaded={listState === "loaded" ? "true" : listState === "error" ? "error" : undefined}
+        data-loaded={
+          addressList.phase === "loaded"
+            ? "true"
+            : addressList.phase === "error"
+              ? "error"
+              : undefined
+        }
       >
-        {addresses.map((item) => (
-          <li key={item} data-testid="registered-address">
-            {item}
+        {addressList.phase === "loading" && <li data-testid="address-list-loading">Loading…</li>}
+        {addressList.phase === "error" && (
+          <li data-testid="address-list-error" role="alert">
+            {addressList.message}
           </li>
-        ))}
+        )}
+        {addressList.phase === "loaded" &&
+          addressList.addresses.map((registeredAddress) => (
+            <li key={registeredAddress} data-testid="registered-address">
+              {registeredAddress}
+            </li>
+          ))}
       </ul>
     </main>
   );

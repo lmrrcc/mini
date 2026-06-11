@@ -1,4 +1,5 @@
-use tracing::error;
+use mini_rs_lib_mcap::error::StartupError;
+use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -12,19 +13,17 @@ async fn main() {
     }
 }
 
-async fn run() -> Result<(), String> {
-    let addr = std::env::var("MINI_RUST_LIB_MCAP_ADDR").unwrap_or_else(|_| "0.0.0.0:3001".into());
-    let listener = tokio::net::TcpListener::bind(&addr)
+async fn run() -> Result<(), StartupError> {
+    let address =
+        std::env::var("MINI_RUST_LIB_MCAP_ADDR").unwrap_or_else(|_| "0.0.0.0:3001".into());
+    let port = address.split(':').next_back().unwrap();
+    let listener = tokio::net::TcpListener::bind(&address)
         .await
-        .map_err(|err| {
-            error!(error = %err, %addr, "bind failed");
-            format!("bind {addr}: {err}")
+        .map_err(|source| StartupError::Bind {
+            address: address.clone(),
+            source,
         })?;
+    info!(%address, %port, "mini-rs-lib-mcap listening");
     let app = mini_rs_lib_mcap::api::router().await?;
-    axum::serve(listener, app)
-        .await
-        .map_err(|err| {
-            error!(error = %err, "serve failed");
-            format!("serve: {err}")
-        })
+    axum::serve(listener, app).await.map_err(StartupError::Serve)
 }

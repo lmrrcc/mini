@@ -1,7 +1,32 @@
 pub mod api;
 pub mod auth;
 pub mod config;
+pub mod error;
 pub mod security;
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum AddressValidationError {
+    #[error("bitcoin address must not be empty")]
+    Empty,
+    #[error("bitcoin address length must be between 14 and 90 characters")]
+    InvalidLength,
+    #[error("bitcoin address must start with bc1 or tb1")]
+    UnsupportedPrefix,
+    #[error("bitcoin address must contain only alphanumeric characters")]
+    InvalidCharacters,
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TimestampValidationError {
+    #[error("timestamp must be between {TIMESTAMP_MIN_SECONDS} and {TIMESTAMP_MAX_SECONDS} unix seconds")]
+    OutOfRange,
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RateConversionError {
+    #[error("btc usdt rate must be greater than zero")]
+    ZeroRate,
+}
 
 pub fn owner_log_id(email: &str) -> String {
     use std::hash::{Hash, Hasher};
@@ -14,30 +39,32 @@ pub fn greet(name: &str) -> String {
     format!("hello, {name}")
 }
 
-pub const TIMESTAMP_MIN: u64 = 1_577_836_800;
-pub const TIMESTAMP_MAX: u64 = 2_000_000_000;
+pub const TIMESTAMP_MIN_SECONDS: u64 = 1_577_836_800;
+pub const TIMESTAMP_MAX_SECONDS: u64 = 2_000_000_000;
+pub const ADDRESS_MIN_LENGTH: usize = 14;
+pub const ADDRESS_MAX_LENGTH: usize = 90;
 
-pub fn validate_bitcoin_address(address: &str) -> Result<(), &'static str> {
+pub fn validate_bitcoin_address(address: &str) -> Result<(), AddressValidationError> {
     let trimmed = address.trim();
     if trimmed.is_empty() {
-        return Err("empty address");
+        return Err(AddressValidationError::Empty);
     }
-    if trimmed.len() < 14 || trimmed.len() > 90 {
-        return Err("invalid address length");
+    if trimmed.len() < ADDRESS_MIN_LENGTH || trimmed.len() > ADDRESS_MAX_LENGTH {
+        return Err(AddressValidationError::InvalidLength);
     }
     let lower = trimmed.to_ascii_lowercase();
     if !lower.starts_with("bc1") && !lower.starts_with("tb1") {
-        return Err("unsupported address prefix");
+        return Err(AddressValidationError::UnsupportedPrefix);
     }
     if !trimmed.chars().all(|ch| ch.is_ascii_alphanumeric()) {
-        return Err("invalid address characters");
+        return Err(AddressValidationError::InvalidCharacters);
     }
     Ok(())
 }
 
-pub fn validate_timestamp(timestamp: u64) -> Result<(), &'static str> {
-    if timestamp < TIMESTAMP_MIN || timestamp > TIMESTAMP_MAX {
-        return Err("timestamp out of allowed range");
+pub fn validate_timestamp(timestamp: u64) -> Result<(), TimestampValidationError> {
+    if !(TIMESTAMP_MIN_SECONDS..=TIMESTAMP_MAX_SECONDS).contains(&timestamp) {
+        return Err(TimestampValidationError::OutOfRange);
     }
     Ok(())
 }
@@ -45,9 +72,9 @@ pub fn validate_timestamp(timestamp: u64) -> Result<(), &'static str> {
 pub fn compute_usdt_from_sats(
     address_amount_sats: u64,
     btc_usdt_sat_per_usdt: u64,
-) -> Result<f64, &'static str> {
+) -> Result<f64, RateConversionError> {
     if btc_usdt_sat_per_usdt == 0 {
-        return Err("invalid btc usdt rate");
+        return Err(RateConversionError::ZeroRate);
     }
     Ok(address_amount_sats as f64 / btc_usdt_sat_per_usdt as f64)
 }
@@ -98,4 +125,3 @@ mod unit_tests {
         assert!(validate_timestamp(9_999_999_999).is_err());
     }
 }
-// review-it submodule smoke
