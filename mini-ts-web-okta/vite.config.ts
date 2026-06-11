@@ -2,23 +2,22 @@ import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 
+type MiddlewareHost = { middlewares: { use: (path: string, handler: (req: unknown, res: HealthResponseLike) => void) => void } };
+type HealthResponseLike = { statusCode: number; setHeader: (name: string, value: string) => void; end: (body: string) => void };
+
+function registerHealth(server: MiddlewareHost): void {
+  server.middlewares.use("/health", (_request, response) => {
+    response.statusCode = 200;
+    response.setHeader("Content-Type", "text/plain");
+    response.end("ok");
+  });
+}
+
 function healthEndpoint(): Plugin {
   return {
     name: "health-endpoint",
-    configureServer(server) {
-      server.middlewares.use("/health", (_request, response) => {
-        response.statusCode = 200;
-        response.setHeader("Content-Type", "text/plain");
-        response.end("ok");
-      });
-    },
-    configurePreviewServer(server) {
-      server.middlewares.use("/health", (_request, response) => {
-        response.statusCode = 200;
-        response.setHeader("Content-Type", "text/plain");
-        response.end("ok");
-      });
-    },
+    configureServer: registerHealth,
+    configurePreviewServer: registerHealth,
   };
 }
 

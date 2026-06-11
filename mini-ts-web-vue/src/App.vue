@@ -16,8 +16,8 @@ onMounted(async () => {
   try {
     value.value = await displayAddressUsdt(props.apiBase, props.address, props.timestamp);
   } catch (error) {
-    value.value = "error";
-    errorMessage.value = error instanceof Error ? error.message : "error";
+    errorMessage.value = error instanceof Error ? error.message : "Could not load the USDT value.";
+    value.value = errorMessage.value;
   }
 });
 </script>
