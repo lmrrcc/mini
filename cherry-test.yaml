@@ -16,7 +16,7 @@ auth:
     issuer: http://127.0.0.1:3100/oauth2/default
     client_id: mini-test-client
     client_secret: mini-test-secret
-    audience: mini-rs-api
+    audience: mini-java-api
     email: luca@email.com
     access_ttl_secs: 3600
     refresh_ttl_secs: 28800
@@ -27,8 +27,8 @@ auth:
 
 adapters:
   mini-prices:
-    command: python3
-    args: [polyglot/tools/adapter.py]
+    command: sh
+    args: [polyglot/prices-adapter/run.sh]
     timeout_secs: 3600
 
 projects:
@@ -37,9 +37,13 @@ projects:
     diff_base: main
     compose: docker-compose.test.yml
     packages:
-      mini-rs-api:
+      mini-java-api:
+        adapter: maven
+        manifest: mini-java-api/pom.xml
         kinds: [unit, integration]
-      mini-rs-api-okta:
+      mini-java-api-okta:
+        adapter: maven
+        manifest: mini-java-api-okta/pom.xml
         kinds: [unit]
       mini-ts-lib-price:
         runtime: node
@@ -82,15 +86,15 @@ projects:
           cwd: mini-ts-web-vue
     services:
       api:
-        service: mini-rs-api
+        service: mini-java-api
         port: 3000
         health: /health
       mcap:
-        service: mini-rs-lib-mcap
+        service: mini-java-spring-mcap
         port: 3001
         health: /health
       okta_api:
-        service: mini-rs-api-okta
+        service: mini-java-api-okta
         port: 3100
         health: /health
       okta_web:
@@ -131,7 +135,7 @@ projects:
         manifest: mini-java-spring-mcap/pom.xml
         kinds: [unit, integration, functional, visual, mutation]
         options:
-          image: maven:3.9.11-eclipse-temurin-21
+          image: maven:3.9.11-eclipse-temurin-25
           backend: java
         integration:
           adapter: mini-prices
@@ -144,14 +148,14 @@ projects:
           command: mvn
           args: ["-Pmutation", "-DskipUnitTests", "org.pitest:pitest-maven:1.22.1:mutationCoverage"]
           cwd: mini-java-spring-mcap
-      mini-kotlin-spring-mcap:
+      mini-java-gradle-mcap:
         adapter: gradle
         execution: container
-        manifest: mini-kotlin-spring-mcap/build.gradle.kts
+        manifest: mini-java-gradle-mcap/build.gradle.kts
         kinds: [unit, integration, functional, visual, mutation]
         options:
-          image: gradle:9.3.1-jdk21
-          backend: kotlin-spring
+          image: gradle:9.3.1-jdk25-noble
+          backend: java-gradle
         integration:
           adapter: mini-prices
         functional:
@@ -162,26 +166,7 @@ projects:
           adapter: command
           command: gradle
           args: [pitest, --init-script, ../polyglot/tools/pitest.init.gradle.kts, --no-daemon]
-          cwd: mini-kotlin-spring-mcap
-      mini-kotlin-ktor-mcap:
-        adapter: gradle
-        execution: container
-        manifest: mini-kotlin-ktor-mcap/build.gradle.kts
-        kinds: [unit, integration, functional, visual, mutation]
-        options:
-          image: gradle:9.3.1-jdk21
-          backend: kotlin-ktor
-        integration:
-          adapter: mini-prices
-        functional:
-          adapter: mini-prices
-        visual:
-          adapter: mini-prices
-        mutation:
-          adapter: command
-          command: gradle
-          args: [pitest, --init-script, ../polyglot/tools/pitest.init.gradle.kts, --no-daemon]
-          cwd: mini-kotlin-ktor-mcap
+          cwd: mini-java-gradle-mcap
       mini-c-mcap:
         adapter: cmake
         execution: container
