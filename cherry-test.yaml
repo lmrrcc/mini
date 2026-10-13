@@ -41,6 +41,8 @@ projects:
         adapter: maven
         manifest: mini-java-api/pom.xml
         kinds: [unit, integration]
+        integration:
+          scope: mini_auth
       mini-java-api-okta:
         adapter: maven
         manifest: mini-java-api-okta/pom.xml
