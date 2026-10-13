@@ -1,7 +1,7 @@
 use mini_rs_api::compute_usdt_from_sats;
-use test_it_core::prelude::*;
+use cherry_test_core::prelude::*;
 
-#[test_it(scope = "mini_wallet")]
+#[cherry_test(scope = "mini_wallet")]
 async fn mini_project_wallet_suite_get_address_value_usdt_test(env: TestEnv) {
     let address = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
     let ts = 1_710_000_000u64;
@@ -33,7 +33,7 @@ async fn mini_project_wallet_suite_get_address_value_usdt_test(env: TestEnv) {
     assert!((actual - expected).abs() < f64::EPSILON);
 }
 
-#[test_it(scope = "mini_wallet")]
+#[cherry_test(scope = "mini_wallet")]
 async fn mini_project_wallet_suite_bad_address_returns_400_test(env: TestEnv) {
     let resp = env
         .project("mini")
@@ -44,7 +44,7 @@ async fn mini_project_wallet_suite_bad_address_returns_400_test(env: TestEnv) {
     resp.assert_status(400);
 }
 
-#[test_it(scope = "mini_wallet")]
+#[cherry_test(scope = "mini_wallet")]
 async fn mini_project_wallet_suite_bad_timestamp_returns_400_test(env: TestEnv) {
     let address = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
     let resp = env

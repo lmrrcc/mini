@@ -29,5 +29,5 @@ anyhow = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-test-it-core = { git = "https://github.com/lmrco/test-it", branch = "main", package = "test-it-core" }
+cherry-test-core = { path = "../../../test/cherry-test-core", package = "cherry-test-core" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

@@ -1,0 +1,6 @@
+includePaths:
+  - .*/src/price\.c
+excludePaths:
+  - .*_deps.*
+  - .*/tests/.*
+  - .*unity.*

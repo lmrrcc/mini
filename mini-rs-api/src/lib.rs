@@ -55,7 +55,7 @@ pub fn compute_usdt_from_sats(
 #[cfg(test)]
 mod unit_tests {
     use super::{compute_usdt_from_sats, greet, validate_bitcoin_address, validate_timestamp};
-    use test_it_core::assert_greeting;
+    use cherry_test_core::assert_greeting;
 
     #[test]
     fn greet_formats_message() {
@@ -63,7 +63,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn greet_via_test_it_helper() {
+    fn greet_via_cherry_test_helper() {
         assert_greeting("integration", greet);
     }
 
