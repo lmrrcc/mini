@@ -1,11 +1,10 @@
 plugins {
-    kotlin("jvm") version "2.4.21"
+    java
     jacoco
-    kotlin("plugin.spring") version "2.4.21"
     id("org.springframework.boot") version "4.1.1"
 }
 repositories { mavenCentral() }
-kotlin { jvmToolchain(21) }
+java { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) } }
 layout.buildDirectory.set(file(providers.gradleProperty("testItBuildDir").getOrElse("build")))
 val integrationTest by sourceSets.creating
 configurations[integrationTest.implementationConfigurationName].extendsFrom(configurations.testImplementation.get())
@@ -14,14 +13,13 @@ integrationTest.compileClasspath += sourceSets.main.get().output
 integrationTest.runtimeClasspath += sourceSets.main.get().output
 
 dependencies {
-    implementation(kotlin("reflect"))
-    implementation("org.postgresql:postgresql:42.7.8")
-    implementation("com.zaxxer:HikariCP:7.0.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     implementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.1"))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.postgresql:postgresql")
+    implementation("com.zaxxer:HikariCP")
+    testImplementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.1"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 tasks.test { useJUnitPlatform(); finalizedBy(tasks.jacocoTestReport) }
 val integrationTestTask = tasks.register<Test>("integrationTest") {
@@ -29,7 +27,7 @@ val integrationTestTask = tasks.register<Test>("integrationTest") {
     classpath = integrationTest.runtimeClasspath
     useJUnitPlatform()
 }
-jacoco { toolVersion = "0.8.14" }
+jacoco { toolVersion = "0.8.15" }
 tasks.jacocoTestReport {
     dependsOn(tasks.test)
     reports { xml.required.set(true); html.required.set(true) }
