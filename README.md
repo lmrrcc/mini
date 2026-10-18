@@ -9,6 +9,7 @@ This `java` branch is the Java twin of the Rust edition:
 |---|---|
 | `mini-rs-api` | `mini-java-api` (same routes, status codes, error bodies and security headers) |
 | `mini-rs-api-okta` | `mini-java-api-okta` (same OAuth errors, PKCE S256, refresh rotation, `cherry_test` grant, login page) |
+| `mini-rs-api-s3` | `mini-java-api-s3` (S3/R2 mock with the JDK only; same routes, conditional writes and storage file, see `FORMAT.md`) |
 | `mini-rs-lib-mcap` as the compose `mcap` service | `mini-java-spring-mcap` on Java 25 |
 | `mini-kotlin-spring-mcap`, `mini-kotlin-ktor-mcap` | `mini-java-gradle-mcap` (Gradle build) |
 | `polyglot/tools/*.py` | `polyglot/prices-adapter` (Java, protocol v1) and `mini-java-mock-upstream` (Spring Boot) |

@@ -47,6 +47,10 @@ projects:
         adapter: maven
         manifest: mini-java-api-okta/pom.xml
         kinds: [unit]
+      mini-java-api-s3:
+        adapter: maven
+        manifest: mini-java-api-s3/pom.xml
+        kinds: [unit]
       mini-ts-lib-price:
         runtime: node
         manifest: mini-ts-lib-price/package.json
@@ -98,6 +102,10 @@ projects:
       okta_api:
         service: mini-java-api-okta
         port: 3100
+        health: /health
+      s3_api:
+        service: mini-java-api-s3
+        port: 3200
         health: /health
       okta_web:
         service: mini-ts-web-okta

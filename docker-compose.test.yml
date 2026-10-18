@@ -96,3 +96,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  mini-java-api-s3:
+    build:
+      context: .
+      dockerfile: mini-java-api-s3/Dockerfile
+    ports:
+      - "3200"
+    environment:
+      MINI_S3_API_ADDR: 0.0.0.0:3200
+      MINI_S3_FILE: ""
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3200/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

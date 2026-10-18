@@ -22,6 +22,7 @@
   <modules>
     <module>mini-java-api</module>
     <module>mini-java-api-okta</module>
+    <module>mini-java-api-s3</module>
     <module>mini-java-mock-upstream</module>
     <module>polyglot/prices-adapter</module>
   </modules>
