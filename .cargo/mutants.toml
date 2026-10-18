@@ -1,0 +1,2 @@
+examine_globs = ["mini-rs-lib-mcap/src/api.rs"]
+examine_re = ["usd_price_to_btc_usdt"]

@@ -1,0 +1,36 @@
+name: Mini-Slack
+on:
+  push:
+    paths: ["mini-slack/**", ".github/workflows/mini-slack.yml"]
+  pull_request:
+    paths: ["mini-slack/**", ".github/workflows/mini-slack.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: "25"
+          cache: maven
+      - name: Compile, contracts, JUG workflows and quality checks
+        working-directory: mini-slack
+        run: ./mvnw -B -ntp verify
+      - name: Build the offline test image
+        run: docker build --target offline-tests -t mini-slack-tests mini-slack
+      - name: Run all tests with no external network
+        run: docker run --rm --network none mini-slack-tests verify
+      - name: Container and consumer on an isolated network
+        run: sh mini-slack/scripts/container-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mini-slack-evidence
+          path: |
+            mini-slack/target/surefire-reports
+            mini-slack/target/failsafe-reports
+            mini-slack/target/cherry-test/reports
+            mini-slack/target/container-evidence

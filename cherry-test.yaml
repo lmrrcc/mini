@@ -1,0 +1,248 @@
+defaults:
+  coverage: true
+  html_report: true
+  runs_base: target/cherry-test/runs
+  scope: global
+  diff_base: main
+  review_rules_dir: ../.cursor/rules
+  review_profile: ci
+  review_agent_mode: file
+  review_agent_cache: true
+  review_require_agent_provider: false
+
+auth:
+  okta:
+    profile: okta
+    issuer: http://127.0.0.1:3100/oauth2/default
+    client_id: mini-test-client
+    client_secret: mini-test-secret
+    audience: mini-rs-api
+    email: luca@email.com
+    access_ttl_secs: 3600
+    refresh_ttl_secs: 28800
+    token_url: http://127.0.0.1:3100/oauth2/default/v1/token
+    cache_path: target/cherry-test/oauth/okta.json
+    okta_api_project: mini
+    okta_api_service: okta_api
+
+adapters:
+  mini-prices:
+    command: python3
+    args: [polyglot/tools/adapter.py]
+    timeout_secs: 3600
+
+projects:
+  mini:
+    path: .
+    diff_base: main
+    compose: docker-compose.test.yml
+    packages:
+      mini-rs-api:
+        kinds: [unit, integration]
+      mini-rs-api-okta:
+        kinds: [unit]
+      mini-rs-api-s3:
+        kinds: [unit]
+      mini-ts-lib-price:
+        runtime: node
+        manifest: mini-ts-lib-price/package.json
+        kinds: [unit, mutation]
+        unit:
+          command: pnpm
+          args: [exec, vitest, run, --coverage]
+          cwd: mini-ts-lib-price
+        mutation:
+          adapter: command
+          command: pnpm
+          args: [exec, stryker, run]
+          cwd: mini-ts-lib-price
+      mini-ts-web-react:
+        runtime: node
+        manifest: mini-ts-web-react/package.json
+        kinds: [unit, mutation]
+        unit:
+          command: pnpm
+          args: [exec, vitest, run, --coverage]
+          cwd: mini-ts-web-react
+        mutation:
+          adapter: command
+          command: pnpm
+          args: [exec, stryker, run]
+          cwd: mini-ts-web-react
+      mini-ts-web-vue:
+        runtime: node
+        manifest: mini-ts-web-vue/package.json
+        kinds: [unit, mutation]
+        unit:
+          command: pnpm
+          args: [exec, vitest, run, --coverage]
+          cwd: mini-ts-web-vue
+        mutation:
+          adapter: command
+          command: pnpm
+          args: [exec, stryker, run]
+          cwd: mini-ts-web-vue
+    services:
+      api:
+        service: mini-rs-api
+        port: 3000
+        health: /health
+      mcap:
+        service: mini-rs-lib-mcap
+        port: 3001
+        health: /health
+      okta_api:
+        service: mini-rs-api-okta
+        port: 3100
+        health: /health
+      s3_api:
+        service: mini-rs-api-s3
+        port: 3200
+        health: /health
+      okta_web:
+        service: mini-ts-web-okta
+        port: 3101
+        health: /health
+      db:
+        service: mini-db
+        port: 5432
+        kind: postgres
+
+  prices:
+    path: .
+    diff_base: main
+    packages:
+      mini-rs-lib-mcap:
+        adapter: cargo
+        execution: container
+        manifest: mini-rs-lib-mcap/Cargo.toml
+        kinds: [unit, integration, functional, visual, mutation]
+        options:
+          image: cherry-test-rust:1.96.0
+          backend: rust
+        integration:
+          adapter: mini-prices
+        functional:
+          adapter: mini-prices
+        visual:
+          adapter: mini-prices
+        mutation:
+          adapter: command
+          command: cargo
+          args: [mutants, --package, mini-rs-lib-mcap]
+          cwd: .
+      mini-java-spring-mcap:
+        adapter: maven
+        execution: container
+        manifest: mini-java-spring-mcap/pom.xml
+        kinds: [unit, integration, functional, visual, mutation]
+        options:
+          image: maven:3.9.11-eclipse-temurin-21
+          backend: java
+        integration:
+          adapter: mini-prices
+        functional:
+          adapter: mini-prices
+        visual:
+          adapter: mini-prices
+        mutation:
+          adapter: command
+          command: mvn
+          args: ["-Pmutation", "-DskipUnitTests", "org.pitest:pitest-maven:1.22.1:mutationCoverage"]
+          cwd: mini-java-spring-mcap
+      mini-kotlin-spring-mcap:
+        adapter: gradle
+        execution: container
+        manifest: mini-kotlin-spring-mcap/build.gradle.kts
+        kinds: [unit, integration, functional, visual, mutation]
+        options:
+          image: gradle:9.3.1-jdk21
+          backend: kotlin-spring
+        integration:
+          adapter: mini-prices
+        functional:
+          adapter: mini-prices
+        visual:
+          adapter: mini-prices
+        mutation:
+          adapter: command
+          command: gradle
+          args: [pitest, --init-script, ../polyglot/tools/pitest.init.gradle.kts, --no-daemon]
+          cwd: mini-kotlin-spring-mcap
+      mini-kotlin-ktor-mcap:
+        adapter: gradle
+        execution: container
+        manifest: mini-kotlin-ktor-mcap/build.gradle.kts
+        kinds: [unit, integration, functional, visual, mutation]
+        options:
+          image: gradle:9.3.1-jdk21
+          backend: kotlin-ktor
+        integration:
+          adapter: mini-prices
+        functional:
+          adapter: mini-prices
+        visual:
+          adapter: mini-prices
+        mutation:
+          adapter: command
+          command: gradle
+          args: [pitest, --init-script, ../polyglot/tools/pitest.init.gradle.kts, --no-daemon]
+          cwd: mini-kotlin-ktor-mcap
+      mini-c-mcap:
+        adapter: cmake
+        execution: container
+        manifest: mini-c-mcap/CMakeLists.txt
+        kinds: [unit, integration, functional, visual, mutation]
+        options:
+          image: cherry-test-native:bookworm
+          backend: c
+        integration:
+          adapter: mini-prices
+        functional:
+          adapter: mini-prices
+        visual:
+          adapter: mini-prices
+        mutation:
+          adapter: command
+          command: sh
+          args: [../polyglot/tools/mutate-native.sh, c]
+          cwd: mini-c-mcap
+      mini-cpp-mcap:
+        adapter: cmake
+        execution: container
+        manifest: mini-cpp-mcap/CMakeLists.txt
+        kinds: [unit, integration, functional, visual, mutation]
+        options:
+          image: cherry-test-native:bookworm
+          backend: cpp
+        integration:
+          adapter: mini-prices
+        functional:
+          adapter: mini-prices
+        visual:
+          adapter: mini-prices
+        mutation:
+          adapter: command
+          command: sh
+          args: [../polyglot/tools/mutate-native.sh, cxx]
+          cwd: mini-cpp-mcap
+
+  mini_slack:
+    path: mini-slack
+    diff_base: main
+    packages:
+      mini-slack:
+        adapter: maven
+        manifest: mini-slack/pom.xml
+        kinds: [unit, integration]
+        unit:
+          args: [-o]
+        integration:
+          scope: none
+          args: [-o]
+
+scopes:
+  mini_wallet:
+    projects: [mini]
+  mini_auth:
+    projects: [mini]

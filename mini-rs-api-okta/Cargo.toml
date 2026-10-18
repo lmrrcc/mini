@@ -3,7 +3,7 @@ name = "mini-rs-api-okta"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Mock Okta OAuth API for mini test-it"
+description = "Mock Okta OAuth API for mini cherry-test"
 
 [lib]
 path = "src/lib.rs"
@@ -20,6 +20,8 @@ rand = "0.8"
 rsa = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
+url = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

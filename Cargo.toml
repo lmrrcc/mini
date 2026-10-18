@@ -4,6 +4,7 @@ members = [
   "mini-rs-api",
   "mini-rs-lib-mcap",
   "mini-rs-api-okta",
+  "mini-rs-api-s3",
 ]
 
 [workspace.package]

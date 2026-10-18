@@ -1,4 +1,5 @@
 packages:
+  - polyglot/browser
   - mini-ts-lib-price
   - mini-ts-web-okta
   - mini-ts-web-react

@@ -1,0 +1,28 @@
+defaults:
+  coverage: false
+  html_report: true
+  open_report: false
+  scope: mini_slack_container
+  runs_base: ../../target/cherry-test-container/runs
+
+projects:
+  mini_slack:
+    path: ../..
+    compose: ../../docker-compose.test.yml
+    packages:
+      mini-slack:
+        adapter: maven
+        manifest: ../../pom.xml
+        kinds: [integration]
+        integration:
+          scope: mini_slack_container
+          args: [-o, -Pcontainer]
+    services:
+      slack:
+        service: mini-slack
+        port: 8080
+        health: /health
+
+scopes:
+  mini_slack_container:
+    projects: [mini_slack]

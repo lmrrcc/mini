@@ -44,7 +44,7 @@ services:
       OKTA_CLIENT_SECRET: mini-test-secret
       OKTA_ALLOWED_EMAIL: luca@email.com
       OKTA_ALLOWED_REDIRECT_URIS: http://127.0.0.1:3101/callback,http://localhost:3101/callback
-      OKTA_ENABLE_TEST_IT_GRANT: "1"
+      OKTA_ENABLE_CHERRY_TEST_GRANT: "1"
       OKTA_ENABLE_AUTO_APPROVE: "1"
       MINI_DEV_EPHEMERAL_JWT: "1"
     healthcheck:
@@ -62,6 +62,8 @@ services:
     restart: on-failure:3
     depends_on:
       mini-rs-api-okta:
+        condition: service_healthy
+      mini-rs-api:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3101/health"]
@@ -91,6 +93,21 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mini-rs-api-s3:
+    build:
+      context: .
+      dockerfile: mini-rs-api-s3/Dockerfile
+    ports:
+      - "3200"
+    environment:
+      MINI_S3_API_ADDR: 0.0.0.0:3200
+      MINI_S3_FILE: ""
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3200/health"]
       interval: 5s
       timeout: 3s
       retries: 10

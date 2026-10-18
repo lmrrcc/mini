@@ -7,9 +7,10 @@ const coverageDir = process.env.VITEST_COVERAGE_DIR;
 export default defineConfig({
   plugins: [vue()],
   server: {
+    allowedHosts: ["react", "vue", "host.docker.internal"],
     proxy: {
       "/bitcoin": {
-        target: "http://127.0.0.1:3000",
+        target: process.env.MINI_API_URL ?? "http://127.0.0.1:3000",
         changeOrigin: true,
       },
     },

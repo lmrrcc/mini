@@ -1,0 +1,8 @@
+{
+  "name": "mini-polyglot-browser",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "1.64.0"
+  }
+}

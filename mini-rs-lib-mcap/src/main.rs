@@ -22,9 +22,29 @@ async fn run() -> Result<(), String> {
         })?;
     let app = mini_rs_lib_mcap::api::router().await?;
     axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown())
         .await
         .map_err(|err| {
             error!(error = %err, "serve failed");
             format!("serve: {err}")
         })
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    result = tokio::signal::ctrl_c() => {
+                        if let Err(error) = result { tracing::error!(%error, "interrupt handler failed"); }
+                    }
+                    _ = terminate.recv() => {}
+                }
+            }
+            Err(error) => { tracing::error!(%error, "termination handler failed"); }
+        }
+    }
+    #[cfg(not(unix))]
+    if let Err(error) = tokio::signal::ctrl_c().await { tracing::error!(%error, "interrupt handler failed"); }
 }

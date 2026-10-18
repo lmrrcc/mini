@@ -1,0 +1,9 @@
+**/target
+**/build
+**/node_modules
+**/.git
+**/.gradle
+**/.kotlin
+**/.env*
+**/coverage
+**/*.profraw

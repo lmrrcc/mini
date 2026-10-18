@@ -1,0 +1,15 @@
+[package]
+name = "mini-rs-api-s3"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Mock S3/R2 API for mini test-it: standard library only, one append-only file shared with mini-java-api-s3"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "mini-rs-api-s3"
+path = "src/main.rs"
+
+[dependencies]

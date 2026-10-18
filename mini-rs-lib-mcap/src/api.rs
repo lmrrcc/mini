@@ -84,8 +84,12 @@ pub fn router_with_state(state: AppState) -> Router {
         .with_state(Arc::new(state))
 }
 
+pub fn openapi_document() -> utoipa::openapi::OpenApi {
+    ApiDoc::openapi()
+}
+
 async fn openapi_spec() -> Json<utoipa::openapi::OpenApi> {
-    Json(ApiDoc::openapi())
+    Json(openapi_document())
 }
 
 pub async fn btc_usdt_response(

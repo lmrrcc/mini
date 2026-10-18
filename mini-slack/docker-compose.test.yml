@@ -1,0 +1,41 @@
+services:
+  mini-slack:
+    build:
+      context: .
+      target: runtime
+    environment:
+      MINI_SLACK_ENV: test
+      MINI_SLACK_TEST_API: "true"
+      MINI_SLACK_TEST_SECRET: ${MINI_SLACK_TEST_SECRET:?Set a dedicated test secret of at least 32 characters}
+      MINI_SLACK_FIXTURE: /app/fixtures/empty.json
+    ports:
+      - "127.0.0.1::8080"
+    networks: [slack-test]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 10s
+
+  consumer:
+    profiles: [consumer]
+    build:
+      context: .
+      target: offline-tests
+    command: [-Pcontainer, verify]
+    environment:
+      MINI_SLACK_CONTAINER_URL: http://mini-slack:8080
+      SLACK_API_BASE_URL: http://mini-slack:8080/api
+      SLACK_SCIM_BASE_URL: http://mini-slack:8080/scim/v2
+      MINI_SLACK_TEST_SECRET: ${MINI_SLACK_TEST_SECRET:?Set a dedicated test secret of at least 32 characters}
+      CHERRY_TEST_REPORT_DIR: /evidence
+    depends_on:
+      mini-slack:
+        condition: service_healthy
+    networks: [slack-test]
+    volumes:
+      - ./target/container-evidence:/evidence
+
+networks:
+  slack-test:
+    internal: true

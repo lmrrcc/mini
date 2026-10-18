@@ -1,0 +1,6 @@
+body { margin: 0; padding: 64px; background: #f2f5f9; color: #172435; font: 18px Arial, sans-serif; }
+main { max-width: 480px; padding: 32px; background: white; border: 1px solid #d9e1ea; border-radius: 12px; }
+h1 { font-size: 28px; margin: 0 0 24px; }
+p { color: #4b5d73; }
+[data-testid="usdt-value"] { font-size: 32px; font-weight: bold; }
+[data-testid="error-message"] { margin-top: 12px; color: #a12626; }
