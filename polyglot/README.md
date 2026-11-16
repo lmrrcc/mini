@@ -89,7 +89,7 @@ This checks a recent completed day and confirms the rate is persisted. It can fa
 
 ## Native IDE coverage evidence
 
-With the Java Cherry CLI's native integration, the Java backend opts into compiler/process provenance when `CHERRY_TEST_PROVENANCE_TOKEN` is supplied. Build/install Cherry's `cherry-test-provenance:0.3.16` artifact first. Ordinary standalone runs do not require it.
+With the Java Cherry CLI's native integration, the Java backend opts into compiler/process provenance when `CHERRY_TEST_IDE_EVENTS` requests native results (the CLI also supplies the capture token). Build/install Cherry's `cherry-test-provenance:0.3.16` artifact first. Ordinary standalone runs do not require it.
 
 The Java service builds into a fresh per-invocation directory, captures javac inputs and class hashes, and runs JaCoCo before the process agent. Server packaging sets `skipUnitTests=true`: unit tests belong to their own reported phase. Shutdown completes before server coverage export. `coverage-evidence.json` points Cherry to the actual sources, original classes and execution files. The native CLI preserves instructions and branches and can merge probes across the unit, integration, functional and visual phases.
 

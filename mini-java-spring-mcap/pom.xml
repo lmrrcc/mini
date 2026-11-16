@@ -21,7 +21,7 @@
   <profiles>
     <profile>
       <id>cherry-provenance</id>
-      <activation><property><name>env.CHERRY_TEST_PROVENANCE_TOKEN</name></property></activation>
+      <activation><property><name>env.CHERRY_TEST_IDE_EVENTS</name></property></activation>
       <build><plugins>
         <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
           <executions><execution><id>default-compile</id><configuration>
