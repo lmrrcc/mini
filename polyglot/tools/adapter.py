@@ -80,7 +80,10 @@ class Run:
         self.command = command
         self.profile.mkdir(exist_ok=True)
         if self.backend in ("java", "kotlin-spring", "kotlin-ktor"):
-            command.insert(1, f"-javaagent:{self.builder.cache / self.backend / 'agent.jar'}=destfile={self.profile / 'service.exec'}")
+            command.insert(1, f"-javaagent:{self.builder.directory(self.backend) / 'agent.jar'}=destfile={self.profile / 'service.exec'}")
+        provenance = self.builder.directory(self.backend) / "provenance.jar"
+        if self.backend == "java" and self.request["execution"] == "local" and provenance.is_file():
+            command.insert(2, f"-javaagent:{provenance}")
         mounts = [f"{self.builder.mount}:{self.builder.mount}"]
         services = {
             "db": {"image": "postgres:17.6-bookworm", "environment": {"POSTGRES_USER": "mini", "POSTGRES_DB": "mini", "POSTGRES_PASSWORD": "${POLYGLOT_DATABASE_PASSWORD}"}, "ports": ["127.0.0.1::5432"], "tmpfs": ["/var/lib/postgresql/data"], "healthcheck": {"test": ["CMD-SHELL", "pg_isready -U mini -d mini"], "interval": "1s", "timeout": "3s", "retries": 60}},
@@ -186,7 +189,7 @@ class Run:
 
     def collect(self):
         backend = self.backend
-        directory = self.builder.cache / backend
+        directory = self.builder.directory(backend)
         coverage = self.output / "coverage.lcov"
         if backend in ("java", "kotlin-spring", "kotlin-ktor"):
             classes = directory / ("classes" if backend == "java" else "classes/kotlin/main")
@@ -222,6 +225,12 @@ class Run:
                 self.builder.run(backend, [llvm_cov, "export", binary, f"-instr-profile={merged}", "-format=lcov", "-ignore-filename-regex=(_deps|/usr/|/rustc/|/tests/|/test/cherry-test)"], stdout=output)
         if not coverage.is_file() or "DA:" not in coverage.read_text():
             raise RuntimeError("service coverage is empty")
+        if backend in ("java", "kotlin-spring", "kotlin-ktor"):
+            (self.output / "coverage-evidence.json").write_text(json.dumps({
+                "schemaVersion": 1, "provider": "jacoco", "lcov": str(coverage),
+                "sourceRoots": [str(source_root)], "classDirectories": [str(classes)],
+                "executionDirectory": str(self.profile)
+            }))
         self.coverage.append(str(coverage))
 
     def run(self):

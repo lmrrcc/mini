@@ -86,3 +86,11 @@ CHERRY_TEST_LIVE_BINANCE=1 cargo cherry-test prices --root app/mini --execution 
 ```
 
 This checks a recent completed day and confirms the rate is persisted. It can fail because of network access, rate limits, or regional restrictions. Keep it separate from the deterministic required CI job.
+
+## Native IDE coverage evidence
+
+With the Java Cherry CLI's native integration, the Java backend opts into compiler/process provenance when `CHERRY_TEST_PROVENANCE_TOKEN` is supplied. Build/install Cherry's `cherry-test-provenance:0.3.16` artifact first. Ordinary standalone runs do not require it.
+
+The Java service builds into a fresh per-invocation directory, captures javac inputs and class hashes, and runs JaCoCo before the process agent. Server packaging sets `skipUnitTests=true`: unit tests belong to their own reported phase. Shutdown completes before server coverage export. `coverage-evidence.json` points Cherry to the actual sources, original classes and execution files. The native CLI preserves instructions and branches and can merge probes across the unit, integration, functional and visual phases.
+
+Kotlin still exports real precise counters through the same evidence manifest, but has no javac compiler capture and must remain unverified in the IDE. Rust/LLVM coverage remains a standalone LCOV collection without a native source/bytecode proof. Neither is presented as current merely because tests pass.

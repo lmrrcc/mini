@@ -47,8 +47,14 @@ class Builder:
             command = list(map(str, args))
         subprocess.run(command, cwd=cwd, env=environment, stdout=stdout or self.log, stderr=self.log, check=True, timeout=1800)
 
+    def directory(self, backend):
+        capture = os.environ.get("CHERRY_TEST_PROVENANCE_DIR")
+        if backend == "java" and self.execution == "local" and capture:
+            return Path(capture).parent / "server-build" / backend
+        return self.cache / backend
+
     def build(self, backend, api=False):
-        directory = self.cache / backend
+        directory = self.directory(backend)
         package = self.root / PACKAGES[backend]
         directory.mkdir(parents=True, exist_ok=True)
         if backend == "rust":
@@ -56,7 +62,7 @@ class Builder:
             self.run(backend, args, env={"CARGO_TARGET_DIR": str(directory), "RUSTFLAGS": "-Cinstrument-coverage", "LLVM_PROFILE_FILE": str(directory / "build-%p.profraw")})
             return [str(directory / "debug" / ("mini-rs-api" if api else PACKAGES[backend]))]
         if backend == "java":
-            self.run(backend, ["mvn", "-B", "-ntp", "package", "-DskipTests", f"-Dtestit.buildDirectory={directory}"], package)
+            self.run(backend, ["mvn", "-B", "-ntp", "package", "-DskipTests", "-DskipUnitTests=true", f"-Dtestit.buildDirectory={directory}"], package)
             self.tools(backend, directory)
             return ["java", "-jar", str(directory / f"{PACKAGES[backend]}-0.1.0.jar")]
         if backend.startswith("kotlin"):

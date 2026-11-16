@@ -20,6 +20,29 @@
   </build>
   <profiles>
     <profile>
+      <id>cherry-provenance</id>
+      <activation><property><name>env.CHERRY_TEST_PROVENANCE_TOKEN</name></property></activation>
+      <build><plugins>
+        <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
+          <executions><execution><id>default-compile</id><configuration>
+            <annotationProcessorPaths><path><groupId>com.cherrytest</groupId><artifactId>cherry-test-provenance</artifactId><version>0.3.16</version></path></annotationProcessorPaths>
+            <compilerArgs><arg>-Xplugin:CherryProvenance ${project.build.outputDirectory}</arg></compilerArgs>
+          </configuration></execution></executions>
+        </plugin>
+        <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
+          <configuration><argLine>@{argLine} "-javaagent:${settings.localRepository}/com/cherrytest/cherry-test-provenance/0.3.16/cherry-test-provenance-0.3.16.jar"</argLine></configuration>
+        </plugin>
+
+        <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId>
+          <executions><execution><id>cherry-process-agent</id><phase>prepare-package</phase><goals><goal>copy</goal></goals><configuration>
+            <artifactItems><artifactItem><groupId>com.cherrytest</groupId><artifactId>cherry-test-provenance</artifactId><version>0.3.16</version>
+              <outputDirectory>${project.build.directory}</outputDirectory><destFileName>provenance.jar</destFileName>
+            </artifactItem></artifactItems>
+          </configuration></execution></executions>
+        </plugin>
+</plugins></build>
+    </profile>
+    <profile>
       <id>mutation</id>
       <build>
         <plugins>
