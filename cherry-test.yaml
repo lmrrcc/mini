@@ -145,11 +145,6 @@ projects:
           adapter: mini-prices
         visual:
           adapter: mini-prices
-        mutation:
-          adapter: command
-          command: mvn
-          args: ["-Pmutation", "-DskipUnitTests", "org.pitest:pitest-maven:1.22.1:mutationCoverage"]
-          cwd: mini-java-spring-mcap
       mini-kotlin-spring-mcap:
         adapter: gradle
         execution: container
@@ -164,11 +159,6 @@ projects:
           adapter: mini-prices
         visual:
           adapter: mini-prices
-        mutation:
-          adapter: command
-          command: gradle
-          args: [pitest, --init-script, ../polyglot/tools/pitest.init.gradle.kts, --no-daemon]
-          cwd: mini-kotlin-spring-mcap
       mini-kotlin-ktor-mcap:
         adapter: gradle
         execution: container
@@ -183,11 +173,6 @@ projects:
           adapter: mini-prices
         visual:
           adapter: mini-prices
-        mutation:
-          adapter: command
-          command: gradle
-          args: [pitest, --init-script, ../polyglot/tools/pitest.init.gradle.kts, --no-daemon]
-          cwd: mini-kotlin-ktor-mcap
       mini-c-mcap:
         adapter: cmake
         execution: container
@@ -235,6 +220,8 @@ projects:
         adapter: maven
         manifest: mini-slack/pom.xml
         kinds: [unit, integration]
+        mutation:
+          args: [-DexcludedTestClasses=mini.slack.ContainerContract]
         unit:
           args: [-o]
         integration:

@@ -62,13 +62,25 @@ Then run the visual phase normally across all backends. CI never updates baselin
 - `browser/` contains Playwright functional tests and screenshot tests.
 - `contracts/openapi.json` is the shared public contract.
 
-Mutation runs are opt-in. Cherry Test does not create mutants or score them. It starts the configured tool when you pass `--kinds mutation`:
+Java and Kotlin packages automatically run PIT after the ordinary phases of a Cherry Test run. Cherry Test selects changed production source files against the configured `diff_base`, including staged, unstaged, and untracked edits, then targets their compiled classes. The terminal and HTML report include mutation scores, killed and surviving mutants, uncovered mutants, and source locations. Mutants stay separate from ordinary test counts and line coverage.
+
+Mutation runs use a local JDK and Maven or Gradle even when the ordinary phases use containers. The Kotlin packages require a local JDK 21 for their Gradle toolchain. Cherry Test supplies temporary PIT configuration, so the Java/Kotlin packages do not need an external mutation adapter or the old Gradle init script. Files outside conventional production source directories, deleted files, and test-only changes are not mutation targets. No changed production source is reported explicitly without running PIT.
+
+Run only JVM mutation testing, or select ordinary phases explicitly to omit it:
+
+```bash
+cargo cherry-test mini-java-spring-mcap --root app/mini --kinds mutation --no-open
+cargo cherry-test mini-kotlin-spring-mcap --root app/mini --kinds mutation --no-open
+cargo cherry-test prices --root app/mini --kinds unit,integration --no-open
+```
+
+Other runtimes retain opt-in mutation tools. Passing `--kinds mutation` without a package filter also runs their configured external commands:
 
 ```bash
 cargo cherry-test --root app/mini --kinds mutation --no-open
 ```
 
-Rust uses cargo-mutants, C and C++ use Mull, Java and Kotlin use PIT, and Node, React, and Vue use StrykerJS. A missing tool fails that package. The tool's own report and exit status decide the job.
+Rust uses cargo-mutants, C and C++ use Mull, and Node, React, and Vue use StrykerJS. A missing tool fails that package. These external tools keep their own reports and exit-status policies. PIT tool errors and missing or invalid mutation reports fail the JVM phase; surviving mutants are reported and do not fail it unless a PIT threshold is configured.
 
 CRAP is part of a normal Cherry Test run. It calculates cyclomatic complexity and combines it with measured line coverage. Pass `--no-crap` to skip that report. Rust, C, C++, Java, Kotlin, JavaScript, TypeScript, and Vue script blocks are scored.
 
