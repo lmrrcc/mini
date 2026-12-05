@@ -1,0 +1,49 @@
+name: Mini-Discord
+on:
+  push:
+    paths: ["mini-discord/**", ".github/workflows/mini-discord.yml"]
+  pull_request:
+    paths: ["mini-discord/**", ".github/workflows/mini-discord.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: lmrrcc/cherry-test
+          ref: v0.3.18
+          path: .cherry-test-tool
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: "25"
+          cache: maven
+      - name: Package the existing Cherry Test Java CLI
+        working-directory: .cherry-test-tool/java
+        run: ./mvnw -B -ntp -pl cherry-test-cli -am -DskipTests package
+      - name: Prepare dependencies and package the simulator
+        run: |
+          docker build --target offline-tests -t mini-discord-tests mini-discord
+          docker build --target cherry-test-toolchain -t mini-discord-cherry-test mini-discord
+      - name: Unit, HTTP, Gateway and all membership workflows without external networking
+        run: |
+          mkdir -p mini-discord/target/offline-evidence
+          docker run --rm --network none -v "$PWD/mini-discord/target/offline-evidence:/evidence" -e CHERRY_TEST_REPORT_DIR=/evidence mini-discord-tests verify
+      - name: Isolated service and consumer containers
+        run: sh mini-discord/scripts/container-smoke.sh
+      - name: Cherry Test HTML report without external networking
+        env:
+          CHERRY_TEST_JAR: ${{ github.workspace }}/.cherry-test-tool/java/cherry-test-cli/target/cherry-test-java.jar
+        run: sh mini-discord/scripts/cherry-test-docker.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mini-discord-evidence
+          path: |
+            mini-discord/target/offline-evidence
+            mini-discord/target/container-evidence
+            mini-discord/target/cherry-test/runs/*/reports
+            mini-discord/target/cherry-test/runs/*/coverage

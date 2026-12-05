@@ -228,6 +228,26 @@ projects:
           scope: none
           args: [-o]
 
+  mini_discord:
+    path: mini-discord
+    packages:
+      mini-discord:
+        adapter: maven
+        execution: container
+        container:
+          image: mini-discord-cherry-test
+          pull: never
+          network: none
+        options:
+          mutation: false
+        manifest: mini-discord/pom.xml
+        kinds: [unit, integration]
+        unit:
+          args: [-o, -Dmini.discord.isolated=true]
+        integration:
+          scope: none
+          args: [-o, -Dmini.discord.isolated=true]
+
 scopes:
   mini_wallet:
     projects: [mini]
