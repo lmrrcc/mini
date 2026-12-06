@@ -1,0 +1,29 @@
+[package]
+name = "mini-rs-api-okta"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Mock Okta OAuth API for mini cherry-test"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "mini-rs-api-okta"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+jsonwebtoken = "9"
+rand = "0.8"
+rsa = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+url = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+utoipa = { version = "5", features = ["axum_extras"] }

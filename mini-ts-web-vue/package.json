@@ -1,0 +1,25 @@
+{
+  "name": "mini-ts-web-vue",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "mini-ts-lib-price": "workspace:*",
+    "vue": "3.5.42"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "9.6.1",
+    "@stryker-mutator/vitest-runner": "9.6.1",
+    "@vitejs/plugin-vue": "5.2.1",
+    "@vitest/coverage-v8": "4.1.11",
+    "@vue/test-utils": "2.4.6",
+    "jsdom": "26.0.0",
+    "typescript": "5.7.3",
+    "vite": "6.4.3",
+    "vitest": "4.1.11"
+  }
+}

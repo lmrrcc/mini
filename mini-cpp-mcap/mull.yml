@@ -1,0 +1,7 @@
+includePaths:
+  - .*/src/price\.cpp
+excludePaths:
+  - .*_deps.*
+  - .*/tests/.*
+  - .*gtest.*
+  - .*gmock.*

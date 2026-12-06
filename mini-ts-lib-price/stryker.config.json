@@ -1,0 +1,9 @@
+{
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "tempDirName": ".stryker-tmp",
+  "reporters": ["clear-text", "html"],
+  "htmlReporter": { "fileName": "reports/mutation/mutation.html" },
+  "vitest": { "configFile": "vitest.config.ts" },
+  "mutate": ["src/**/*.ts", "!src/**/*.test.ts"]
+}
