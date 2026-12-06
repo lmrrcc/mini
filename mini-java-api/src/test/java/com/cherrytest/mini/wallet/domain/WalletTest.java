@@ -29,6 +29,16 @@ class WalletTest {
     }
 
     @Test
+    void compute_fee_usdt_takes_half_a_percent() {
+        assertThat(Math.abs(Wallet.computeFeeUsdt(68_000.0) - 340.0)).isLessThan(Math.ulp(1.0));
+    }
+
+    @Test
+    void compute_net_usdt_subtracts_the_fee() {
+        assertThat(Math.abs(Wallet.computeNetUsdt(68_000.0) - 67_660.0)).isLessThan(Math.ulp(1.0));
+    }
+
+    @Test
     void validate_bitcoin_address_accepts_segwit() {
         assertThatCode(() -> Wallet.validateBitcoinAddress("bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"))
                 .doesNotThrowAnyException();

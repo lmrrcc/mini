@@ -43,6 +43,10 @@ class WalletIT {
         assertThat(amount).isPositive();
         double expected = Wallet.computeUsdtFromSats(amount, rate);
         assertThat(Math.abs(body.get("usdt").asDouble() - expected)).isLessThan(Math.ulp(1.0));
+        assertThat(Math.abs(body.get("fee_usdt").asDouble() - Wallet.computeFeeUsdt(expected)))
+                .isLessThan(Math.ulp(1.0));
+        assertThat(Math.abs(body.get("net_usdt").asDouble() - Wallet.computeNetUsdt(expected)))
+                .isLessThan(Math.ulp(1.0));
     }
 
     @CherryTest(scope = "mini_java_wallet")

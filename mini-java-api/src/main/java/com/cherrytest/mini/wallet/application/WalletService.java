@@ -27,7 +27,13 @@ public final class WalletService {
         long amount = blockchain.addressAmountSats(address);
         double usdt = Wallet.computeUsdtFromSats(amount, btcUsdt);
         List<TokenBalance> tokens = registry.tokenBalances(address.strip());
-        return new AddressValue(address, amount, usdt, tokens.isEmpty() ? null : tokens);
+        return new AddressValue(
+                address,
+                amount,
+                usdt,
+                Wallet.computeFeeUsdt(usdt),
+                Wallet.computeNetUsdt(usdt),
+                tokens.isEmpty() ? null : tokens);
     }
 
     public String register(String rawAddress, String ownerEmail) {

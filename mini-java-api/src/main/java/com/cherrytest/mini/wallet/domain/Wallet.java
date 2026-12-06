@@ -6,6 +6,7 @@ public final class Wallet {
     public static final long TIMESTAMP_MIN = 1_577_836_800L;
     public static final long TIMESTAMP_MAX = 2_000_000_000L;
     public static final long DEFAULT_TIMESTAMP = 1_710_000_000L;
+    public static final long FEE_BASIS_POINTS = 50L;
     private static final int MINIMUM_ADDRESS_LENGTH = 14;
     private static final int MAXIMUM_ADDRESS_LENGTH = 90;
 
@@ -47,6 +48,14 @@ public final class Wallet {
             throw new WalletException(WalletError.INVALID_RATE, "invalid btc usdt rate");
         }
         return (double) addressAmountSats / (double) btcUsdtSatPerUsdt;
+    }
+
+    public static double computeFeeUsdt(double usdt) {
+        return usdt * (double) FEE_BASIS_POINTS / 10_000.0;
+    }
+
+    public static double computeNetUsdt(double usdt) {
+        return usdt - computeFeeUsdt(usdt);
     }
 
     public static String ownerLogId(String email) {

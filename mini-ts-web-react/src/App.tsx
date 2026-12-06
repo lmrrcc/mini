@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { displayAddressUsdt } from "mini-ts-lib-price";
+import { type AddressDisplay, displayAddressUsdt } from "mini-ts-lib-price";
 
 type Props = {
   apiBase: string;
@@ -10,13 +10,15 @@ type Props = {
 
 export function App({ apiBase, address, timestamp }: Props) {
   const [value, setValue] = useState("…");
+  const [display, setDisplay] = useState<AddressDisplay>();
 
   useEffect(() => {
     let active = true;
     displayAddressUsdt(apiBase, address, timestamp)
       .then((formatted) => {
         if (active) {
-          setValue(formatted);
+          setValue(formatted.value);
+          setDisplay(formatted);
         }
       })
       .catch(() => {
@@ -29,5 +31,11 @@ export function App({ apiBase, address, timestamp }: Props) {
     };
   }, [apiBase, address, timestamp]);
 
-  return <div data-testid="usdt-value">{value}</div>;
+  return (
+    <>
+      <div data-testid="usdt-value">{value}</div>
+      {display && <div data-testid="usdt-fee">Fee {display.fee}</div>}
+      {display && <div data-testid="usdt-net">Net {display.net}</div>}
+    </>
+  );
 }

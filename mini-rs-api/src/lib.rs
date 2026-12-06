@@ -52,9 +52,22 @@ pub fn compute_usdt_from_sats(
     Ok(address_amount_sats as f64 / btc_usdt_sat_per_usdt as f64)
 }
 
+pub const FEE_BASIS_POINTS: u64 = 50;
+
+pub fn compute_fee_usdt(usdt: f64) -> f64 {
+    usdt * FEE_BASIS_POINTS as f64 / 10_000.0
+}
+
+pub fn compute_net_usdt(usdt: f64) -> f64 {
+    usdt - compute_fee_usdt(usdt)
+}
+
 #[cfg(test)]
 mod unit_tests {
-    use super::{compute_usdt_from_sats, greet, validate_bitcoin_address, validate_timestamp};
+    use super::{
+        compute_fee_usdt, compute_net_usdt, compute_usdt_from_sats, greet,
+        validate_bitcoin_address, validate_timestamp,
+    };
     use cherry_test_core::assert_greeting;
 
     #[test]
@@ -76,6 +89,16 @@ mod unit_tests {
     #[test]
     fn compute_usdt_from_sats_rejects_zero_rate() {
         assert!(compute_usdt_from_sats(150_000, 0).is_err());
+    }
+
+    #[test]
+    fn compute_fee_usdt_takes_half_a_percent() {
+        assert!((compute_fee_usdt(68_000.0) - 340.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn compute_net_usdt_subtracts_the_fee() {
+        assert!((compute_net_usdt(68_000.0) - 67_660.0).abs() < f64::EPSILON);
     }
 
     #[test]

@@ -17,6 +17,8 @@ describe("App", () => {
           address: "bc1qtest",
           address_amount: 150000,
           usdt: 98432.1,
+          fee_usdt: 492.1605,
+          net_usdt: 97939.9395,
         }),
       })),
     );
@@ -31,6 +33,8 @@ describe("App", () => {
 
     await vi.waitFor(() => {
       expect(wrapper.get("[data-testid=usdt-value]").text()).toBe("98,432.10 USDT");
+      expect(wrapper.get("[data-testid=usdt-fee]").text()).toBe("Fee 492.16 USDT");
+      expect(wrapper.get("[data-testid=usdt-net]").text()).toBe("Net 97,939.94 USDT");
     });
   });
 

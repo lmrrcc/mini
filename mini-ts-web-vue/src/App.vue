@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 
-import { displayAddressUsdt } from "mini-ts-lib-price";
+import { type AddressDisplay, displayAddressUsdt } from "mini-ts-lib-price";
 
 const props = defineProps<{
   apiBase: string;
@@ -10,11 +10,13 @@ const props = defineProps<{
 }>();
 
 const value = ref("…");
+const display = ref<AddressDisplay>();
 const errorMessage = ref("");
 
 onMounted(async () => {
   try {
-    value.value = await displayAddressUsdt(props.apiBase, props.address, props.timestamp);
+    display.value = await displayAddressUsdt(props.apiBase, props.address, props.timestamp);
+    value.value = display.value.value;
   } catch (error) {
     value.value = "error";
     errorMessage.value = error instanceof Error ? error.message : "error";
@@ -24,5 +26,7 @@ onMounted(async () => {
 
 <template>
   <div data-testid="usdt-value">{{ value }}</div>
+  <div v-if="display" data-testid="usdt-fee">Fee {{ display.fee }}</div>
+  <div v-if="display" data-testid="usdt-net">Net {{ display.net }}</div>
   <div v-if="errorMessage" data-testid="error-message">{{ errorMessage }}</div>
 </template>

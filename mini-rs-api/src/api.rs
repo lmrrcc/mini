@@ -18,7 +18,10 @@ use utoipa::OpenApi;
 use crate::auth::{load_jwt_settings, require_jwt, AuthUser};
 use crate::config::{self, validate_database_url};
 use crate::security;
-use crate::{compute_usdt_from_sats, validate_bitcoin_address, validate_timestamp};
+use crate::{
+    compute_fee_usdt, compute_net_usdt, compute_usdt_from_sats, validate_bitcoin_address,
+    validate_timestamp,
+};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -34,6 +37,8 @@ pub struct AddressValue {
     pub address: String,
     pub address_amount: u64,
     pub usdt: f64,
+    pub fee_usdt: f64,
+    pub net_usdt: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<Vec<TokenBalance>>,
 }
@@ -225,6 +230,8 @@ async fn bitcoin_address(
         address,
         address_amount,
         usdt,
+        fee_usdt: compute_fee_usdt(usdt),
+        net_usdt: compute_net_usdt(usdt),
         token,
     }))
 }
