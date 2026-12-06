@@ -11,7 +11,8 @@ class Upstream(BaseHTTPRequestHandler):
         body = {"status": "ok"}
         if url.path == "/api/v3/klines":
             query = parse_qs(url.query)
-            if query.get("symbol") != ["BTCUSDT"] or query.get("interval") != ["1d"] or query.get("limit") != ["1"]:
+            closes = {"BTCUSDT": ("40000000", "68124.19"), "ETHUSDT": ("400000000", "3406.21")}.get(query.get("symbol", [""])[0])
+            if closes is None or len(query["symbol"]) != 1 or query.get("interval") != ["1d"] or query.get("limit") != ["1"]:
                 status, body = 400, {"error": "incorrect upstream request"}
             else:
                 timestamp = int(query["startTime"][0]) // 1000
@@ -22,9 +23,9 @@ class Upstream(BaseHTTPRequestHandler):
                 elif timestamp == 1700000003:
                     body = [[0, "0", "0", "0", "0"]]
                 elif timestamp == 1700000004:
-                    body = [[0, "0", "0", "0", "40000000"]]
+                    body = [[0, "0", "0", "0", closes[0]]]
                 else:
-                    body = [[0, "0", "0", "0", "68124.19"]]
+                    body = [[0, "0", "0", "0", closes[1]]]
         elif url.path == "/v1/keys":
             body = {"keys": [{"kty": "RSA", "alg": "RS256", "n": os.environ["TEST_RSA_MODULUS"], "e": "AQAB"}]}
         elif url.path.startswith("/address/"):

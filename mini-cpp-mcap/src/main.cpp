@@ -46,10 +46,10 @@ class Prices {
         if (!rows || PQresultStatus(rows.get()) != expected) throw RateFailure(503, "storage unavailable");
         return rows;
     }
-    std::uint64_t fetch(std::uint64_t timestamp) const {
+    std::uint64_t fetch(const Pair& pair, std::uint64_t timestamp) const {
         std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> client(curl_easy_init(), curl_easy_cleanup);
         if (!client) throw RateFailure(502, "rate upstream unavailable");
-        auto url = upstream + "/api/v3/klines?symbol=BTCUSDT&interval=1d&startTime=" + std::to_string(timestamp * 1000) + "&limit=1";
+        auto url = upstream + "/api/v3/klines?symbol=" + pair.symbol + "&interval=1d&startTime=" + std::to_string(timestamp * 1000) + "&limit=1";
         std::string body;
         curl_easy_setopt(client.get(), CURLOPT_URL, url.c_str());
         curl_easy_setopt(client.get(), CURLOPT_TIMEOUT, 10L);
@@ -64,25 +64,29 @@ class Prices {
         std::string close;
         try { close = Json::parse(body).at(0).at(4).get<std::string>(); }
         catch (const Json::exception&) { throw RateFailure(502, "rate upstream unavailable"); }
-        return convert_price(close);
+        return convert_price(pair, close);
     }
 public:
     Prices() : database_url(required("DATABASE_URL")), upstream(required("BINANCE_API_BASE")) {
         if (!upstream.starts_with("http://") && !upstream.starts_with("https://")) throw std::runtime_error("invalid upstream URL");
         auto db = connect();
-        query(db.get(), "CREATE TABLE IF NOT EXISTS btc_usdt_rate (timestamp BIGINT PRIMARY KEY, btc_usdt BIGINT NOT NULL)", {}, PGRES_COMMAND_OK);
+        for (const auto& pair : {BTC_USDT, ETH_USDT}) {
+            const std::string key = pair.key;
+            query(db.get(), ("CREATE TABLE IF NOT EXISTS " + key + "_rate (timestamp BIGINT PRIMARY KEY, " + key + " BIGINT NOT NULL)").c_str(), {}, PGRES_COMMAND_OK);
+        }
     }
-    std::uint64_t rate(std::uint64_t timestamp) const {
+    std::uint64_t rate(const Pair& pair, std::uint64_t timestamp) const {
         auto db = connect();
         auto key = std::to_string(timestamp);
-        auto rows = query(db.get(), "SELECT btc_usdt FROM btc_usdt_rate WHERE timestamp = $1", {key}, PGRES_TUPLES_OK);
+        const std::string column = pair.key;
+        auto rows = query(db.get(), ("SELECT " + column + " FROM " + column + "_rate WHERE timestamp = $1").c_str(), {key}, PGRES_TUPLES_OK);
         if (PQntuples(rows.get()) > 0) {
             const auto cached = std::stoll(PQgetvalue(rows.get(), 0, 0));
-            if (cached <= 0) throw RateFailure(500, "invalid btc usdt rate");
+            if (cached <= 0) throw RateFailure(500, pair.invalid_rate);
             return static_cast<std::uint64_t>(cached);
         }
-        auto result = fetch(timestamp);
-        query(db.get(), "INSERT INTO btc_usdt_rate (timestamp, btc_usdt) VALUES ($1, $2) ON CONFLICT (timestamp) DO UPDATE SET btc_usdt = EXCLUDED.btc_usdt", {key, std::to_string(result)}, PGRES_COMMAND_OK);
+        auto result = fetch(pair, timestamp);
+        query(db.get(), ("INSERT INTO " + column + "_rate (timestamp, " + column + ") VALUES ($1, $2) ON CONFLICT (timestamp) DO UPDATE SET " + column + " = EXCLUDED." + column).c_str(), {key, std::to_string(result)}, PGRES_COMMAND_OK);
         return result;
     }
 };
@@ -102,13 +106,13 @@ int main() {
         });
         server.Get("/health", [](const auto&, auto& response) { response.set_content("{\"status\":\"ok\"}", "application/json"); });
         server.Get("/api-docs/openapi.json", [&openapi](const auto&, auto& response) { response.set_content(openapi, "application/json"); });
-        server.Get("/btc/usdt", [&prices](const auto& request, auto& response) {
+        for (const auto& pair : {BTC_USDT, ETH_USDT}) server.Get(pair.path, [&prices, pair](const auto& request, auto& response) {
             try {
                 auto count = request.get_param_value_count("timestamp");
                 if (!count) throw std::invalid_argument("missing field `timestamp`");
                 if (count > 1) throw std::invalid_argument("duplicate field `timestamp`");
                 auto timestamp = parse_timestamp(request.get_param_value("timestamp"));
-                response.set_content(Json{{"timestamp", timestamp}, {"btc_usdt", prices.rate(timestamp)}, {"unit", "sat_usdt"}}.dump(), "application/json");
+                response.set_content(Json{{"timestamp", timestamp}, {pair.key, prices.rate(pair, timestamp)}, {"unit", pair.unit}}.dump(), "application/json");
             } catch (const std::invalid_argument& error) {
                 response.status = 400;
                 response.set_content(std::string("Failed to deserialize query string: ") + error.what(), "text/plain; charset=utf-8");

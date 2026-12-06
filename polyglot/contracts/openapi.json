@@ -71,6 +71,67 @@
         }
       }
     },
+    "/eth/usdt": {
+      "get": {
+        "tags": [],
+        "operationId": "eth_usdt",
+        "parameters": [
+          {
+            "name": "timestamp",
+            "in": "query",
+            "description": "Unix timestamp",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ETH/USDT rate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EthUsdtResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid timestamp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [],
@@ -135,6 +196,29 @@
         ],
         "properties": {
           "error": {
+            "type": "string"
+          }
+        }
+      },
+      "EthUsdtResponse": {
+        "type": "object",
+        "required": [
+          "timestamp",
+          "eth_usdt",
+          "unit"
+        ],
+        "properties": {
+          "eth_usdt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "timestamp": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unit": {
             "type": "string"
           }
         }

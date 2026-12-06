@@ -11,6 +11,8 @@ public final class Upstream {
     private static final long TINY_RATE = 1_700_000_004L;
     private static final long MILLISECONDS_PER_SECOND = 1000L;
     private static final long FUNDED_SATOSHIS = 100_000_000L;
+    private static final Map<String, List<String>> CLOSES =
+            Map.of("BTCUSDT", List.of("40000000", "68124.19"), "ETHUSDT", List.of("400000000", "3406.21"));
 
     private Upstream() {}
 
@@ -28,7 +30,9 @@ public final class Upstream {
     }
 
     static Reply klines(Map<String, List<String>> query) {
-        boolean wellFormed = List.of("BTCUSDT").equals(query.get("symbol"))
+        List<String> symbols = query.getOrDefault("symbol", List.of());
+        List<String> closes = symbols.size() == 1 ? CLOSES.getOrDefault(symbols.getFirst(), List.of()) : List.of();
+        boolean wellFormed = !closes.isEmpty()
                 && List.of("1d").equals(query.get("interval"))
                 && List.of("1").equals(query.get("limit"));
         List<String> start = query.get("startTime");
@@ -42,7 +46,7 @@ public final class Upstream {
         if (timestamp == EMPTY) {
             return new Reply(200, List.of());
         }
-        String close = timestamp == ZERO_CLOSE ? "0" : timestamp == TINY_RATE ? "40000000" : "68124.19";
+        String close = timestamp == ZERO_CLOSE ? "0" : timestamp == TINY_RATE ? closes.getFirst() : closes.getLast();
         return new Reply(200, List.of(List.of(0, "0", "0", "0", close)));
     }
 

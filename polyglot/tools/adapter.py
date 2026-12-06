@@ -144,24 +144,31 @@ class Run:
         self.check("health", lambda: self.response("/health", 200, {"status": "ok"}))
         spec = json.loads((self.root / "polyglot/contracts/openapi.json").read_text())
         self.check("OpenAPI contract", lambda: self.response("/api-docs/openapi.json", 200, spec))
-        for timestamp, rate in [(1577836800, 1468), (2000000000, 1468), (1700000000, 1468), (1700000004, 3)]:
-            self.check(f"rate and rounding {timestamp}", lambda timestamp=timestamp, rate=rate: self.response(f"/btc/usdt?timestamp={timestamp}", 200, {"timestamp": timestamp, "btc_usdt": rate, "unit": "sat_usdt"}))
+        self.pair("", "/btc/usdt", "btc_usdt", "sat_usdt", 1468)
+        self.pair("eth ", "/eth/usdt", "eth_usdt", "gwei_usdt", 293581)
+
+    def pair(self, label, path, key, unit, rate):
+        invalid = "invalid " + key.replace("_", " ") + " rate"
+        def body(timestamp, value):
+            return {"timestamp": timestamp, key: value, "unit": unit}
+        for timestamp, value in [(1577836800, rate), (2000000000, rate), (1700000000, rate), (1700000004, 3)]:
+            self.check(f"{label}rate and rounding {timestamp}", lambda timestamp=timestamp, value=value: self.response(f"{path}?timestamp={timestamp}", 200, body(timestamp, value)))
         for query in ["timestamp=1577836799", "timestamp=2000000001", "timestamp=0"]:
-            self.check(query, lambda query=query: self.response("/btc/usdt?" + query, 400, {"error": "invalid timestamp"}))
+            self.check(label + query, lambda query=query: self.response(f"{path}?{query}", 400, {"error": "invalid timestamp"}))
         for query in ["%74imestamp=1700000000", "timestamp=%2B1700000000"]:
-            self.check("encoded query " + query, lambda query=query: self.response("/btc/usdt?" + query, 200, {"timestamp": 1700000000, "btc_usdt": 1468, "unit": "sat_usdt"}))
-        self.check("sign without digits", lambda: self.response("/btc/usdt?timestamp=%2B", 400, "Failed to deserialize query string: timestamp: invalid digit found in string"))
+            self.check(f"{label}encoded query {query}", lambda query=query: self.response(f"{path}?{query}", 200, body(1700000000, rate)))
+        self.check(label + "sign without digits", lambda: self.response(f"{path}?timestamp=%2B", 400, "Failed to deserialize query string: timestamp: invalid digit found in string"))
         for query, message in [("", "missing field `timestamp`"), ("timestamp=", "timestamp: cannot parse integer from empty string"), ("timestamp=no", "timestamp: invalid digit found in string"), ("timestamp=-1", "timestamp: invalid digit found in string"), ("timestamp=18446744073709551616", "timestamp: number too large to fit in target type"), ("timestamp=1700000000&timestamp=1700000001", "duplicate field `timestamp`")]:
-            self.check("query " + query, lambda query=query, message=message: self.response("/btc/usdt?" + query, 400, "Failed to deserialize query string: " + message))
-        for timestamp, status, message in [(1700000001, 502, "rate upstream unavailable"), (1700000002, 502, "rate upstream unavailable"), (1700000003, 500, "invalid btc usdt rate")]:
-            self.check(f"upstream failure {timestamp}", lambda timestamp=timestamp, status=status, message=message: self.response(f"/btc/usdt?timestamp={timestamp}", status, {"error": message}))
-        self.check("persisted upstream value", lambda: self.equal(self.sql("SELECT btc_usdt FROM btc_usdt_rate WHERE timestamp=1700000000"), "1468"))
-        self.sql("INSERT INTO btc_usdt_rate VALUES (1700000005, 42) ON CONFLICT (timestamp) DO UPDATE SET btc_usdt=42")
-        self.check("cached database value", lambda: self.response("/btc/usdt?timestamp=1700000005", 200, {"timestamp": 1700000005, "btc_usdt": 42, "unit": "sat_usdt"}))
-        self.sql("INSERT INTO btc_usdt_rate VALUES (1700000006, 0) ON CONFLICT (timestamp) DO UPDATE SET btc_usdt=0")
-        self.check("reject zero cached rate", lambda: self.response("/btc/usdt?timestamp=1700000006", 500, {"error": "invalid btc usdt rate"}))
-        self.sql("ALTER TABLE btc_usdt_rate RENAME TO unavailable_rate")
-        self.check("database failure", lambda: self.response("/btc/usdt?timestamp=1700000007", 503, {"error": "storage unavailable"}))
+            self.check(f"{label}query {query}", lambda query=query, message=message: self.response(f"{path}?{query}", 400, "Failed to deserialize query string: " + message))
+        for timestamp, status, message in [(1700000001, 502, "rate upstream unavailable"), (1700000002, 502, "rate upstream unavailable"), (1700000003, 500, invalid)]:
+            self.check(f"{label}upstream failure {timestamp}", lambda timestamp=timestamp, status=status, message=message: self.response(f"{path}?timestamp={timestamp}", status, {"error": message}))
+        self.check(label + "persisted upstream value", lambda: self.equal(self.sql(f"SELECT {key} FROM {key}_rate WHERE timestamp=1700000000"), str(rate)))
+        self.sql(f"INSERT INTO {key}_rate VALUES (1700000005, 42) ON CONFLICT (timestamp) DO UPDATE SET {key}=42")
+        self.check(label + "cached database value", lambda: self.response(f"{path}?timestamp=1700000005", 200, body(1700000005, 42)))
+        self.sql(f"INSERT INTO {key}_rate VALUES (1700000006, 0) ON CONFLICT (timestamp) DO UPDATE SET {key}=0")
+        self.check(label + "reject zero cached rate", lambda: self.response(f"{path}?timestamp=1700000006", 500, {"error": invalid}))
+        self.sql(f"ALTER TABLE {key}_rate RENAME TO unavailable_{key}_rate")
+        self.check(label + "database failure", lambda: self.response(f"{path}?timestamp=1700000007", 503, {"error": "storage unavailable"}))
 
     @staticmethod
     def equal(actual, expected):

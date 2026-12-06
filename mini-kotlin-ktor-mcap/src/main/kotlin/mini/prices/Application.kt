@@ -27,12 +27,12 @@ fun Application.routes(prices: Prices) {
     routing {
         get("/health") { call.headers(); call.respondText("{\"status\":\"ok\"}", ContentType.Application.Json) }
         get("/api-docs/openapi.json") { call.headers(); call.respondText(Files.readString(Path.of(required("OPENAPI_PATH"))), ContentType.Application.Json) }
-        get("/btc/usdt") {
+        for (pair in Pair.entries) get("/${pair.key.replace('_', '/')}") {
             call.headers()
             try {
                 val ts = timestamp(call.request.queryParameters.getAll("timestamp"))
-                val rate = withContext(Dispatchers.IO) { prices.rate(ts) }
-                call.respondText(buildJsonObject { put("timestamp", ts); put("btc_usdt", rate); put("unit", "sat_usdt") }.toString(), ContentType.Application.Json)
+                val rate = withContext(Dispatchers.IO) { prices.rate(pair, ts) }
+                call.respondText(buildJsonObject { put("timestamp", ts); put(pair.key, rate); put("unit", pair.unit) }.toString(), ContentType.Application.Json)
             } catch (error: QueryFailure) {
                 call.respondText(error.message ?: "invalid query", ContentType.Text.Plain, HttpStatusCode.BadRequest)
             } catch (error: RateFailure) {

@@ -41,8 +41,8 @@ static int respond(struct mg_connection *connection, int status, const char *typ
     return status;
 }
 
-static int failure(struct mg_connection *connection, int status) {
-    const char *message = status == 400 ? "invalid timestamp" : status == 500 ? "invalid btc usdt rate" : status == 503 ? "storage unavailable" : "rate upstream unavailable";
+static int failure(struct mg_connection *connection, const struct pair *pair, int status) {
+    const char *message = status == 400 ? "invalid timestamp" : status == 500 ? pair->invalid_rate : status == 503 ? "storage unavailable" : "rate upstream unavailable";
     char body[128];
     snprintf(body, sizeof(body), "{\"error\":\"%s\"}", message);
     if (status >= 500) fprintf(stderr, "{\"event\":\"request_failed\",\"status\":%d}\n", status);
@@ -55,11 +55,11 @@ static int query_failure(struct mg_connection *connection, const char *message) 
     return respond(connection, 400, "text/plain; charset=utf-8", body);
 }
 
-static int fetch_rate(uint64_t timestamp, uint64_t *rate) {
+static int fetch_rate(const struct pair *pair, uint64_t timestamp, uint64_t *rate) {
     CURL *curl = curl_easy_init();
     if (!curl) return 502;
     char url[4096];
-    int length = snprintf(url, sizeof(url), "%s/api/v3/klines?symbol=BTCUSDT&interval=1d&startTime=%" PRIu64 "&limit=1", upstream, timestamp * 1000);
+    int length = snprintf(url, sizeof(url), "%s/api/v3/klines?symbol=%s&interval=1d&startTime=%" PRIu64 "&limit=1", upstream, pair->symbol, timestamp * 1000);
     if (length < 0 || (size_t)length >= sizeof(url)) { curl_easy_cleanup(curl); return 502; }
     struct buffer body = {NULL, 0};
     curl_easy_setopt(curl, CURLOPT_URL, url);
@@ -77,18 +77,22 @@ static int fetch_rate(uint64_t timestamp, uint64_t *rate) {
     free(body.data);
     cJSON *close = cJSON_GetArrayItem(cJSON_GetArrayItem(json, 0), 4);
     if (!cJSON_IsString(close)) { cJSON_Delete(json); return 502; }
-    int valid = convert_price(close->valuestring, rate);
+    int valid = convert_price(pair, close->valuestring, rate);
     cJSON_Delete(json);
     return valid ? 200 : 500;
 }
 
-static int load_rate(uint64_t timestamp, uint64_t *rate) {
+static int load_rate(const struct pair *pair, uint64_t timestamp, uint64_t *rate) {
     PGconn *database = PQconnectdb(database_url);
     if (PQstatus(database) != CONNECTION_OK) { PQfinish(database); return 503; }
+    char select[128];
+    snprintf(select, sizeof(select), "SELECT %s FROM %s_rate WHERE timestamp = $1", pair->key, pair->key);
+    char upsert[256];
+    snprintf(upsert, sizeof(upsert), "INSERT INTO %s_rate (timestamp, %s) VALUES ($1, $2) ON CONFLICT (timestamp) DO UPDATE SET %s = EXCLUDED.%s", pair->key, pair->key, pair->key, pair->key);
     char key[32];
     snprintf(key, sizeof(key), "%" PRIu64, timestamp);
     const char *params[] = {key};
-    PGresult *rows = PQexecParams(database, "SELECT btc_usdt FROM btc_usdt_rate WHERE timestamp = $1", 1, NULL, params, NULL, NULL, 0);
+    PGresult *rows = PQexecParams(database, select, 1, NULL, params, NULL, NULL, 0);
     if (PQresultStatus(rows) != PGRES_TUPLES_OK) { PQclear(rows); PQfinish(database); return 503; }
     if (PQntuples(rows) > 0) {
         const char *value = PQgetvalue(rows, 0, 0);
@@ -98,12 +102,12 @@ static int load_rate(uint64_t timestamp, uint64_t *rate) {
         return invalid ? 500 : 200;
     }
     PQclear(rows);
-    int status = fetch_rate(timestamp, rate);
+    int status = fetch_rate(pair, timestamp, rate);
     if (status != 200) { PQfinish(database); return status; }
     char value[32];
     snprintf(value, sizeof(value), "%" PRIu64, *rate);
     const char *insert[] = {key, value};
-    rows = PQexecParams(database, "INSERT INTO btc_usdt_rate (timestamp, btc_usdt) VALUES ($1, $2) ON CONFLICT (timestamp) DO UPDATE SET btc_usdt = EXCLUDED.btc_usdt", 2, NULL, insert, NULL, NULL, 0);
+    rows = PQexecParams(database, upsert, 2, NULL, insert, NULL, NULL, 0);
     status = PQresultStatus(rows) == PGRES_COMMAND_OK ? 200 : 503;
     PQclear(rows); PQfinish(database);
     return status;
@@ -115,7 +119,8 @@ static int handler(struct mg_connection *connection, void *data) {
     if (strcmp(request->request_method, "GET") && strcmp(request->request_method, "HEAD")) return respond(connection, 405, "text/plain", "");
     if (!strcmp(request->local_uri, "/health")) return respond(connection, 200, "application/json", "{\"status\":\"ok\"}");
     if (!strcmp(request->local_uri, "/api-docs/openapi.json")) return respond(connection, 200, "application/json", openapi);
-    if (strcmp(request->local_uri, "/btc/usdt")) return respond(connection, 404, "text/plain", "");
+    const struct pair *pair = !strcmp(request->local_uri, BTC_USDT.path) ? &BTC_USDT : !strcmp(request->local_uri, ETH_USDT.path) ? &ETH_USDT : NULL;
+    if (!pair) return respond(connection, 404, "text/plain", "");
     const char *query = request->query_string ? request->query_string : "";
     unsigned matches = 0;
     char value[256] = "";
@@ -142,12 +147,12 @@ static int handler(struct mg_connection *connection, void *data) {
     if (error == 1) return query_failure(connection, "timestamp: cannot parse integer from empty string");
     if (error == 2) return query_failure(connection, "timestamp: invalid digit found in string");
     if (error == 3) return query_failure(connection, "timestamp: number too large to fit in target type");
-    if (error) return failure(connection, 400);
+    if (error) return failure(connection, pair, 400);
     uint64_t rate = 0;
-    int status = load_rate(timestamp, &rate);
-    if (status != 200) return failure(connection, status);
+    int status = load_rate(pair, timestamp, &rate);
+    if (status != 200) return failure(connection, pair, status);
     char body[192];
-    snprintf(body, sizeof(body), "{\"timestamp\":%" PRIu64 ",\"btc_usdt\":%" PRIu64 ",\"unit\":\"sat_usdt\"}", timestamp, rate);
+    snprintf(body, sizeof(body), "{\"timestamp\":%" PRIu64 ",\"%s\":%" PRIu64 ",\"unit\":\"%s\"}", timestamp, pair->key, rate, pair->unit);
     return respond(connection, 200, "application/json", body);
 }
 
@@ -166,9 +171,16 @@ int main(void) {
     openapi = document.data;
     if (!openapi) return 1;
     PGconn *database = PQconnectdb(database_url);
-    PGresult *schema = PQexec(database, "CREATE TABLE IF NOT EXISTS btc_usdt_rate (timestamp BIGINT PRIMARY KEY, btc_usdt BIGINT NOT NULL)");
-    int ready = PQresultStatus(schema) == PGRES_COMMAND_OK;
-    PQclear(schema); PQfinish(database);
+    const struct pair *pairs[] = {&BTC_USDT, &ETH_USDT};
+    int ready = 1;
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); ++i) {
+        char create[160];
+        snprintf(create, sizeof(create), "CREATE TABLE IF NOT EXISTS %s_rate (timestamp BIGINT PRIMARY KEY, %s BIGINT NOT NULL)", pairs[i]->key, pairs[i]->key);
+        PGresult *schema = PQexec(database, create);
+        ready = ready && PQresultStatus(schema) == PGRES_COMMAND_OK;
+        PQclear(schema);
+    }
+    PQfinish(database);
     if (!ready) { free(document.data); return 1; }
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) { free(document.data); return 1; }
     const char *port = getenv("PORT");

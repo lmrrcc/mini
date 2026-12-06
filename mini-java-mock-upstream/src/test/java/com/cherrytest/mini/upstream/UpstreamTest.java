@@ -21,8 +21,33 @@ class UpstreamTest {
     }
 
     @Test
-    void klines_reject_a_request_that_is_not_one_daily_btc_candle() {
+    void klines_answer_for_ether_with_its_own_closes() {
+        assertThat(ether(1_700_000_000_000L).body()).isEqualTo(List.of(List.of(0, "0", "0", "0", "3406.21")));
+        assertThat(ether(1_700_000_004_000L).body()).isEqualTo(List.of(List.of(0, "0", "0", "0", "400000000")));
+        assertThat(ether(1_700_000_003_000L).body()).isEqualTo(List.of(List.of(0, "0", "0", "0", "0")));
+        assertThat(ether(1_700_000_001_000L).status()).isEqualTo(503);
+    }
+
+    @Test
+    void klines_reject_a_request_that_is_not_one_daily_candle_of_a_known_pair() {
         assertThat(Upstream.answer("/api/v3/klines", Map.of("symbol", List.of("ETHUSDT")), null).status()).isEqualTo(400);
+        assertThat(Upstream.answer("/api/v3/klines", candle(List.of("DOGEUSDT"), 1_700_000_000_000L), null).status())
+                .isEqualTo(400);
+        assertThat(Upstream.answer("/api/v3/klines", candle(List.of("BTCUSDT", "ETHUSDT"), 1_700_000_000_000L), null)
+                        .status())
+                .isEqualTo(400);
+    }
+
+    private static Upstream.Reply ether(long startTime) {
+        return Upstream.answer("/api/v3/klines", candle(List.of("ETHUSDT"), startTime), null);
+    }
+
+    private static Map<String, List<String>> candle(List<String> symbols, long startTime) {
+        return Map.of(
+                "symbol", symbols,
+                "interval", List.of("1d"),
+                "limit", List.of("1"),
+                "startTime", List.of(Long.toString(startTime)));
     }
 
     @Test

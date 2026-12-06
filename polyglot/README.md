@@ -12,7 +12,7 @@ This sample checks the same price service in seven implementations:
 | `mini-c-mcap` | C / CivetWeb | Unity / CTest |
 | `mini-cpp-mcap` | C++ / cpp-httplib | GoogleTest / CTest |
 
-Every implementation exposes `GET /health`, `GET /btc/usdt?timestamp=...`, and `GET /api-docs/openapi.json`. They return the same JSON, use the same timestamp range and rounding rule, read and write PostgreSQL, and use the same upstream HTTP request. The checked-in OpenAPI document comes from the Rust reference implementation.
+Every implementation exposes `GET /health`, `GET /btc/usdt?timestamp=...`, `GET /eth/usdt?timestamp=...`, and `GET /api-docs/openapi.json`. The BTC rate is in satoshis per USDT and the ETH rate in gwei per USDT. They return the same JSON, use the same timestamp range and rounding rule, read and write PostgreSQL, and use the same upstream HTTP request. The checked-in OpenAPI document comes from the Rust reference implementation.
 
 The integration contract checks normal responses, timestamp boundaries, malformed queries, upstream failures, cached prices, persistence, database errors, and security headers. PostgreSQL is real. The controlled Binance and blockchain HTTP responses are test fixtures, so CI does not depend on live market data.
 

@@ -23,7 +23,6 @@ import tools.jackson.databind.json.JsonMapper;
 final class Prices {
     private static final Logger LOG = LoggerFactory.getLogger(Prices.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final double SATOSHIS_PER_BITCOIN = 100_000_000.0;
     private static final int CLOSE_PRICE_INDEX = 4;
     private final HikariDataSource database;
     private final String upstream;
@@ -37,46 +36,50 @@ final class Prices {
         this.database = database;
         this.upstream = upstream.replaceAll("/+$", "");
         try (Connection connection = database.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute("CREATE TABLE IF NOT EXISTS btc_usdt_rate (timestamp BIGINT PRIMARY KEY, btc_usdt BIGINT NOT NULL)");
+            for (Pair pair : Pair.values()) {
+                statement.execute("CREATE TABLE IF NOT EXISTS " + pair.table() + " (timestamp BIGINT PRIMARY KEY, "
+                        + pair.key() + " BIGINT NOT NULL)");
+            }
         } catch (SQLException failure) {
-            throw new IllegalStateException("failed to create btc_usdt_rate: " + failure.getMessage(), failure);
+            throw new IllegalStateException("failed to create the rate tables: " + failure.getMessage(), failure);
         }
     }
 
-    long rate(long timestamp) {
+    long rate(Pair pair, long timestamp) {
         if (timestamp < Timestamps.EARLIEST || timestamp > Timestamps.LATEST) {
             throw new RateFailure(400, "invalid timestamp");
         }
-        OptionalLong cached = cached(timestamp);
+        OptionalLong cached = cached(pair, timestamp);
         if (cached.isPresent()) {
             if (cached.getAsLong() <= 0) {
-                throw new RateFailure(500, "invalid btc usdt rate");
+                throw new RateFailure(500, pair.invalidRate());
             }
             return cached.getAsLong();
         }
-        long fetched = convert(fetch(timestamp));
-        store(timestamp, fetched);
+        long fetched = convert(pair, fetch(pair, timestamp));
+        store(pair, timestamp, fetched);
         return fetched;
     }
 
-    static long convert(String text) {
+    static long convert(Pair pair, String text) {
         double value;
         try {
             value = Double.parseDouble(text);
         } catch (NumberFormatException malformed) {
-            throw new RateFailure(500, "invalid btc usdt rate");
+            throw new RateFailure(500, pair.invalidRate());
         }
-        double rate = Math.floor(SATOSHIS_PER_BITCOIN / value + 0.5);
+        double rate = Math.floor(pair.unitsPerCoin() / value + 0.5);
         if (!Double.isFinite(value) || value <= 0 || !Double.isFinite(rate) || rate <= 0 || rate > Long.MAX_VALUE) {
-            throw new RateFailure(500, "invalid btc usdt rate");
+            throw new RateFailure(500, pair.invalidRate());
         }
         return (long) rate;
     }
 
-    private OptionalLong cached(long timestamp) {
+    private OptionalLong cached(Pair pair, long timestamp) {
         try (Connection connection = database.getConnection();
                 PreparedStatement statement =
-                        connection.prepareStatement("SELECT btc_usdt FROM btc_usdt_rate WHERE timestamp = ?")) {
+                        connection.prepareStatement(
+                                "SELECT " + pair.key() + " FROM " + pair.table() + " WHERE timestamp = ?")) {
             statement.setLong(1, timestamp);
             try (ResultSet rows = statement.executeQuery()) {
                 return rows.next() ? OptionalLong.of(rows.getLong(1)) : OptionalLong.empty();
@@ -87,10 +90,11 @@ final class Prices {
         }
     }
 
-    private void store(long timestamp, long rate) {
+    private void store(Pair pair, long timestamp, long rate) {
         try (Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement("INSERT INTO btc_usdt_rate (timestamp, btc_usdt)"
-                        + " VALUES (?, ?) ON CONFLICT (timestamp) DO UPDATE SET btc_usdt = EXCLUDED.btc_usdt")) {
+                PreparedStatement statement = connection.prepareStatement("INSERT INTO " + pair.table() + " (timestamp, "
+                        + pair.key() + ") VALUES (?, ?) ON CONFLICT (timestamp) DO UPDATE SET " + pair.key()
+                        + " = EXCLUDED." + pair.key())) {
             statement.setLong(1, timestamp);
             statement.setLong(2, rate);
             statement.executeUpdate();
@@ -100,10 +104,10 @@ final class Prices {
         }
     }
 
-    private String fetch(long timestamp) {
+    private String fetch(Pair pair, long timestamp) {
         try {
-            URI url = URI.create(upstream + "/api/v3/klines?symbol=BTCUSDT&interval=1d&startTime=" + timestamp * 1000
-                    + "&limit=1");
+            URI url = URI.create(upstream + "/api/v3/klines?symbol=" + pair.symbol() + "&interval=1d&startTime="
+                    + timestamp * 1000 + "&limit=1");
             HttpResponse<String> response = http.send(
                     HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(10)).GET().build(),
                     HttpResponse.BodyHandlers.ofString());

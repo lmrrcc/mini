@@ -5,15 +5,28 @@ void setUp(void) {}
 void tearDown(void) {}
 static void converts_and_rounds(void) {
     uint64_t rate = 0;
-    TEST_ASSERT_TRUE(convert_price("68124.19", &rate));
+    TEST_ASSERT_TRUE(convert_price(&BTC_USDT, "68124.19", &rate));
     TEST_ASSERT_EQUAL_UINT64(1468, rate);
-    TEST_ASSERT_TRUE(convert_price("40000000", &rate));
+    TEST_ASSERT_TRUE(convert_price(&BTC_USDT, "40000000", &rate));
     TEST_ASSERT_EQUAL_UINT64(3, rate);
+    TEST_ASSERT_TRUE(convert_price(&ETH_USDT, "3406.21", &rate));
+    TEST_ASSERT_EQUAL_UINT64(293581, rate);
+    TEST_ASSERT_TRUE(convert_price(&ETH_USDT, "400000000", &rate));
+    TEST_ASSERT_EQUAL_UINT64(3, rate);
+    TEST_ASSERT_EQUAL_STRING("/eth/usdt", ETH_USDT.path);
+    TEST_ASSERT_EQUAL_STRING("ETHUSDT", ETH_USDT.symbol);
+    TEST_ASSERT_EQUAL_STRING("eth_usdt", ETH_USDT.key);
+    TEST_ASSERT_EQUAL_STRING("gwei_usdt", ETH_USDT.unit);
+    TEST_ASSERT_EQUAL_STRING("invalid eth usdt rate", ETH_USDT.invalid_rate);
+    TEST_ASSERT_EQUAL_STRING("invalid btc usdt rate", BTC_USDT.invalid_rate);
 }
 static void rejects_invalid_price(void) {
     uint64_t rate;
     const char *values[] = {"0", "-1", "NaN", "Infinity", "bad", "1e300", " 10"};
-    for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i) TEST_ASSERT_FALSE(convert_price(values[i], &rate));
+    for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
+        TEST_ASSERT_FALSE(convert_price(&BTC_USDT, values[i], &rate));
+        TEST_ASSERT_FALSE(convert_price(&ETH_USDT, values[i], &rate));
+    }
 }
 static void timestamp_boundaries(void) {
     uint64_t timestamp;

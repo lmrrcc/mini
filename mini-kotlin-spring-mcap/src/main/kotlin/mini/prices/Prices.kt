@@ -13,6 +13,13 @@ import org.slf4j.LoggerFactory
 
 class RateFailure(val status: Int, message: String) : RuntimeException(message)
 
+enum class Pair(val symbol: String, val key: String, val unitsPerCoin: Double, val unit: String) {
+    BTC_USDT("BTCUSDT", "btc_usdt", 100000000.0, "sat_usdt"),
+    ETH_USDT("ETHUSDT", "eth_usdt", 1000000000.0, "gwei_usdt");
+    val table get() = "${key}_rate"
+    val invalidRate get() = "invalid ${key.replace('_', ' ')} rate"
+}
+
 class Prices(private val database: HikariDataSource, private val upstream: String) {
     private val log = LoggerFactory.getLogger(Prices::class.java)
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
@@ -20,14 +27,14 @@ class Prices(private val database: HikariDataSource, private val upstream: Strin
         val uri = URI(upstream)
         require(uri.scheme in listOf("http", "https") && uri.host != null) { "invalid BINANCE_API_BASE" }
         database.connection.use { connection -> connection.createStatement().use {
-            it.execute("CREATE TABLE IF NOT EXISTS btc_usdt_rate (timestamp BIGINT PRIMARY KEY, btc_usdt BIGINT NOT NULL)")
+            for (pair in Pair.entries) it.execute("CREATE TABLE IF NOT EXISTS ${pair.table} (timestamp BIGINT PRIMARY KEY, ${pair.key} BIGINT NOT NULL)")
         } }
     }
-    fun rate(timestamp: Long): Long {
+    fun rate(pair: Pair, timestamp: Long): Long {
         if (timestamp !in 1577836800L..2000000000L) throw RateFailure(400, "invalid timestamp")
         val cached = try {
             database.connection.use { connection ->
-                connection.prepareStatement("SELECT btc_usdt FROM btc_usdt_rate WHERE timestamp = ?").use { statement ->
+                connection.prepareStatement("SELECT ${pair.key} FROM ${pair.table} WHERE timestamp = ?").use { statement ->
                     statement.setLong(1, timestamp)
                     statement.executeQuery().use { rows -> if (rows.next()) rows.getLong(1) else null }
                 }
@@ -37,13 +44,13 @@ class Prices(private val database: HikariDataSource, private val upstream: Strin
             throw RateFailure(503, "storage unavailable")
         }
         if (cached != null) {
-            if (cached <= 0) throw RateFailure(500, "invalid btc usdt rate")
+            if (cached <= 0) throw RateFailure(500, pair.invalidRate)
             return cached
         }
-        val fetched = fetch(timestamp)
+        val fetched = fetch(pair, timestamp)
         try {
             database.connection.use { connection ->
-                connection.prepareStatement("INSERT INTO btc_usdt_rate (timestamp, btc_usdt) VALUES (?, ?) ON CONFLICT (timestamp) DO UPDATE SET btc_usdt = EXCLUDED.btc_usdt").use { statement ->
+                connection.prepareStatement("INSERT INTO ${pair.table} (timestamp, ${pair.key}) VALUES (?, ?) ON CONFLICT (timestamp) DO UPDATE SET ${pair.key} = EXCLUDED.${pair.key}").use { statement ->
                     statement.setLong(1, timestamp)
                     statement.setLong(2, fetched)
                     statement.executeUpdate()
@@ -55,9 +62,9 @@ class Prices(private val database: HikariDataSource, private val upstream: Strin
         }
         return fetched
     }
-    private fun fetch(timestamp: Long): Long {
+    private fun fetch(pair: Pair, timestamp: Long): Long {
         val close = try {
-            val url = URI("${upstream.trimEnd('/')}/api/v3/klines?symbol=BTCUSDT&interval=1d&startTime=${timestamp * 1000}&limit=1")
+            val url = URI("${upstream.trimEnd('/')}/api/v3/klines?symbol=${pair.symbol}&interval=1d&startTime=${timestamp * 1000}&limit=1")
             val response = http.send(HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofString())
             if (response.statusCode() !in 200..299) throw RateFailure(502, "rate upstream unavailable")
             val price = Json.parseToJsonElement(response.body()).jsonArray.first().jsonArray[4].jsonPrimitive
@@ -70,13 +77,13 @@ class Prices(private val database: HikariDataSource, private val upstream: Strin
             log.error("event=upstream_failed type={}", error.javaClass.simpleName)
             throw RateFailure(502, "rate upstream unavailable")
         }
-        return convert(close)
+        return convert(pair, close)
     }
     companion object {
-        fun convert(text: String): Long {
-            val value = text.toDoubleOrNull() ?: throw RateFailure(500, "invalid btc usdt rate")
-            val rate = kotlin.math.floor(100000000.0 / value + 0.5)
-            if (!value.isFinite() || value <= 0 || !rate.isFinite() || rate <= 0 || rate > Long.MAX_VALUE.toDouble()) throw RateFailure(500, "invalid btc usdt rate")
+        fun convert(pair: Pair, text: String): Long {
+            val value = text.toDoubleOrNull() ?: throw RateFailure(500, pair.invalidRate)
+            val rate = kotlin.math.floor(pair.unitsPerCoin / value + 0.5)
+            if (!value.isFinite() || value <= 0 || !rate.isFinite() || rate <= 0 || rate > Long.MAX_VALUE.toDouble()) throw RateFailure(500, pair.invalidRate)
             return rate.toLong()
         }
     }

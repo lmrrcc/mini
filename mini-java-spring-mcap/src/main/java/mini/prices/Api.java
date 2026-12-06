@@ -18,7 +18,10 @@ public final class Api {
     @GetMapping("/health")
     Map<String, String> health() { return Map.of("status", "ok"); }
     @GetMapping("/btc/usdt")
-    ResponseEntity<?> price(HttpServletRequest request) {
+    ResponseEntity<?> btcUsdt(HttpServletRequest request) { return price(Pair.BTC_USDT, request); }
+    @GetMapping("/eth/usdt")
+    ResponseEntity<?> ethUsdt(HttpServletRequest request) { return price(Pair.ETH_USDT, request); }
+    private ResponseEntity<?> price(Pair pair, HttpServletRequest request) {
         String[] values = request.getParameterValues("timestamp");
         if (values == null) return queryError("missing field `timestamp`");
         if (values.length != 1) return queryError("duplicate field `timestamp`");
@@ -29,7 +32,7 @@ public final class Api {
         if (timestamp.bitLength() > 64) return queryError("timestamp: number too large to fit in target type");
         if (timestamp.compareTo(BigInteger.valueOf(1577836800)) < 0 || timestamp.compareTo(BigInteger.valueOf(2000000000)) > 0) throw new RateFailure(400, "invalid timestamp");
         long ts = timestamp.longValueExact();
-        return ResponseEntity.ok(Map.of("timestamp", ts, "btc_usdt", prices.rate(ts), "unit", "sat_usdt"));
+        return ResponseEntity.ok(Map.of("timestamp", ts, pair.key(), prices.rate(pair, ts), "unit", pair.unit()));
     }
     @GetMapping(value = "/api-docs/openapi.json", produces = "application/json")
     String openapi() throws java.io.IOException { return Files.readString(Path.of(Application.required("OPENAPI_PATH"))); }

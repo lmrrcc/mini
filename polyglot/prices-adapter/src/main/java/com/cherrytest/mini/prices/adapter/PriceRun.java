@@ -263,19 +263,44 @@ final class PriceRun {
         Http.Body spec = new Http.Body.Json(Http.JSON.readTree(
                 Files.readString(root.resolve("polyglot/contracts/openapi.json"), StandardCharsets.UTF_8)));
         check("OpenAPI contract", () -> response("/api-docs/openapi.json", 200, spec));
-        for (long[] pair : new long[][] {{1577836800L, 1468}, {2000000000L, 1468}, {1700000000L, 1468}, {1700000004L, 3}}) {
-            check("rate and rounding " + pair[0], () -> response("/btc/usdt?timestamp=" + pair[0], 200,
-                    rate(pair[0], pair[1])));
+        pair(new Pair("", "/btc/usdt", "btc_usdt", "sat_usdt", 1468));
+        pair(new Pair("eth ", "/eth/usdt", "eth_usdt", "gwei_usdt", 293581));
+    }
+
+    private record Pair(String label, String path, String key, String unit, long rate) {
+        Http.Body body(long timestamp, long value) {
+            return Http.Body.json(
+                    "{\"timestamp\": " + timestamp + ", \"" + key + "\": " + value + ", \"unit\": \"" + unit + "\"}");
+        }
+
+        String invalidRate() {
+            return "invalid " + key.replace('_', ' ') + " rate";
+        }
+
+        String table() {
+            return key + "_rate";
+        }
+    }
+
+    private void pair(Pair pair) throws IOException {
+        String label = pair.label();
+        String path = pair.path();
+        for (long[] expected : new long[][] {
+            {1577836800L, pair.rate()}, {2000000000L, pair.rate()}, {1700000000L, pair.rate()}, {1700000004L, 3}
+        }) {
+            check(label + "rate and rounding " + expected[0], () -> response(path + "?timestamp=" + expected[0], 200,
+                    pair.body(expected[0], expected[1])));
         }
         for (String query : List.of("timestamp=1577836799", "timestamp=2000000001", "timestamp=0")) {
-            check(query, () -> response("/btc/usdt?" + query, 400, Http.Body.json("{\"error\": \"invalid timestamp\"}")));
+            check(label + query, () -> response(path + "?" + query, 400, error("invalid timestamp")));
         }
         for (String query : List.of("%74imestamp=1700000000", "timestamp=%2B1700000000")) {
-            check("encoded query " + query, () -> response("/btc/usdt?" + query, 200, rate(1700000000L, 1468)));
+            check(label + "encoded query " + query, () -> response(path + "?" + query, 200,
+                    pair.body(1700000000L, pair.rate())));
         }
-        check("sign without digits", () -> response("/btc/usdt?timestamp=%2B", 400, new Http.Body.Text(
+        check(label + "sign without digits", () -> response(path + "?timestamp=%2B", 400, new Http.Body.Text(
                 "Failed to deserialize query string: timestamp: invalid digit found in string")));
-        for (String[] pair : new String[][] {
+        for (String[] malformed : new String[][] {
             {"", "missing field `timestamp`"},
             {"timestamp=", "timestamp: cannot parse integer from empty string"},
             {"timestamp=no", "timestamp: invalid digit found in string"},
@@ -283,30 +308,31 @@ final class PriceRun {
             {"timestamp=18446744073709551616", "timestamp: number too large to fit in target type"},
             {"timestamp=1700000000&timestamp=1700000001", "duplicate field `timestamp`"}
         }) {
-            check("query " + pair[0], () -> response("/btc/usdt?" + pair[0], 400,
-                    new Http.Body.Text("Failed to deserialize query string: " + pair[1])));
+            check(label + "query " + malformed[0], () -> response(path + "?" + malformed[0], 400,
+                    new Http.Body.Text("Failed to deserialize query string: " + malformed[1])));
         }
         for (Object[] failure : new Object[][] {
             {1700000001L, 502, "rate upstream unavailable"},
             {1700000002L, 502, "rate upstream unavailable"},
-            {1700000003L, 500, "invalid btc usdt rate"}
+            {1700000003L, 500, pair.invalidRate()}
         }) {
-            check("upstream failure " + failure[0], () -> response("/btc/usdt?timestamp=" + failure[0], (int) failure[1],
-                    error((String) failure[2])));
+            check(label + "upstream failure " + failure[0], () -> response(path + "?timestamp=" + failure[0],
+                    (int) failure[1], error((String) failure[2])));
         }
-        check("persisted upstream value", () -> equal(
-                compose.sql("SELECT btc_usdt FROM btc_usdt_rate WHERE timestamp=1700000000"), "1468"));
-        compose.sql("INSERT INTO btc_usdt_rate VALUES (1700000005, 42) ON CONFLICT (timestamp) DO UPDATE SET btc_usdt=42");
-        check("cached database value", () -> response("/btc/usdt?timestamp=1700000005", 200, rate(1700000005L, 42)));
-        compose.sql("INSERT INTO btc_usdt_rate VALUES (1700000006, 0) ON CONFLICT (timestamp) DO UPDATE SET btc_usdt=0");
-        check("reject zero cached rate", () -> response("/btc/usdt?timestamp=1700000006", 500,
-                error("invalid btc usdt rate")));
-        compose.sql("ALTER TABLE btc_usdt_rate RENAME TO unavailable_rate");
-        check("database failure", () -> response("/btc/usdt?timestamp=1700000007", 503, error("storage unavailable")));
-    }
-
-    private static Http.Body rate(long timestamp, long rate) {
-        return Http.Body.json("{\"timestamp\": " + timestamp + ", \"btc_usdt\": " + rate + ", \"unit\": \"sat_usdt\"}");
+        check(label + "persisted upstream value", () -> equal(
+                compose.sql("SELECT " + pair.key() + " FROM " + pair.table() + " WHERE timestamp=1700000000"),
+                Long.toString(pair.rate())));
+        compose.sql("INSERT INTO " + pair.table() + " VALUES (1700000005, 42) ON CONFLICT (timestamp) DO UPDATE SET "
+                + pair.key() + "=42");
+        check(label + "cached database value", () -> response(path + "?timestamp=1700000005", 200,
+                pair.body(1700000005L, 42)));
+        compose.sql("INSERT INTO " + pair.table() + " VALUES (1700000006, 0) ON CONFLICT (timestamp) DO UPDATE SET "
+                + pair.key() + "=0");
+        check(label + "reject zero cached rate", () -> response(path + "?timestamp=1700000006", 500,
+                error(pair.invalidRate())));
+        compose.sql("ALTER TABLE " + pair.table() + " RENAME TO unavailable_" + pair.table());
+        check(label + "database failure", () -> response(path + "?timestamp=1700000007", 503,
+                error("storage unavailable")));
     }
 
     private static Http.Body error(String message) {

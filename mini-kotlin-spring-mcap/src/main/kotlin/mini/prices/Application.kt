@@ -29,9 +29,11 @@ fun main(args: Array<String>) {
 @RestController
 class Api(private val prices: Prices) {
     @GetMapping("/health") fun health() = mapOf("status" to "ok")
-    @GetMapping("/btc/usdt") fun price(request: HttpServletRequest): Map<String, Any> {
+    @GetMapping("/btc/usdt") fun btcUsdt(request: HttpServletRequest) = price(Pair.BTC_USDT, request)
+    @GetMapping("/eth/usdt") fun ethUsdt(request: HttpServletRequest) = price(Pair.ETH_USDT, request)
+    private fun price(pair: Pair, request: HttpServletRequest): Map<String, Any> {
         val ts = timestamp(request.getParameterValues("timestamp")?.toList())
-        return mapOf("timestamp" to ts, "btc_usdt" to prices.rate(ts), "unit" to "sat_usdt")
+        return mapOf("timestamp" to ts, pair.key to prices.rate(pair, ts), "unit" to pair.unit)
     }
     @GetMapping("/api-docs/openapi.json", produces = ["application/json"])
     fun openapi(): String = Files.readString(Path.of(required("OPENAPI_PATH")))

@@ -3,12 +3,12 @@
 #include <cmath>
 #include <limits>
 
-std::uint64_t convert_price(const std::string& price) {
+std::uint64_t convert_price(const Pair& pair, const std::string& price) {
     double value = 0;
     auto [end, error] = std::from_chars(price.data(), price.data() + price.size(), value);
-    double rounded = std::round(100000000.0 / value);
+    double rounded = std::round(pair.units_per_coin / value);
     if (error != std::errc() || end != price.data() + price.size() || !std::isfinite(value) || value <= 0 || !std::isfinite(rounded) || rounded < 1 || rounded >= static_cast<double>(std::numeric_limits<std::int64_t>::max()))
-        throw RateFailure(500, "invalid btc usdt rate");
+        throw RateFailure(500, pair.invalid_rate);
     return static_cast<std::uint64_t>(rounded);
 }
 

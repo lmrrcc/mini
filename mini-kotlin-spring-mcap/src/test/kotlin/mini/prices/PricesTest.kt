@@ -5,12 +5,24 @@ import org.junit.jupiter.api.Test
 
 class PricesTest {
     @Test fun convertsAndRounds() {
-        assertEquals(1468L, Prices.convert("68124.19"))
-        assertEquals(3L, Prices.convert("40000000"))
+        assertEquals(1468L, Prices.convert(Pair.BTC_USDT, "68124.19"))
+        assertEquals(3L, Prices.convert(Pair.BTC_USDT, "40000000"))
+    }
+    @Test fun convertsEtherToGweiPerUsdt() {
+        assertEquals(293581L, Prices.convert(Pair.ETH_USDT, "3406.21"))
+        assertEquals(3L, Prices.convert(Pair.ETH_USDT, "400000000"))
+    }
+    @Test fun namesTheTableAndTheUnitOfEachPair() {
+        assertEquals(listOf("btc_usdt_rate", "sat_usdt", "BTCUSDT"), Pair.BTC_USDT.let { listOf(it.table, it.unit, it.symbol) })
+        assertEquals(listOf("eth_usdt_rate", "gwei_usdt", "ETHUSDT"), Pair.ETH_USDT.let { listOf(it.table, it.unit, it.symbol) })
     }
     @Test fun rejectsInvalidRates() {
-        listOf("0", "-1", "NaN", "Infinity", "invalid", "1e300").forEach { value ->
-            assertEquals(500, assertThrows(RateFailure::class.java) { Prices.convert(value) }.status)
+        Pair.entries.forEach { pair ->
+            listOf("0", "-1", "NaN", "Infinity", "invalid", "1e300").forEach { value ->
+                val failure = assertThrows(RateFailure::class.java) { Prices.convert(pair, value) }
+                assertEquals(500, failure.status)
+                assertEquals("invalid ${pair.key.replace('_', ' ')} rate", failure.message)
+            }
         }
     }
     @Test fun validatesTimestampBoundaries() {

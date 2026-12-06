@@ -27,10 +27,19 @@ class Api {
     }
 
     @GetMapping("/btc/usdt")
-    Map<String, Object> price(HttpServletRequest request) {
+    Map<String, Object> btcUsdt(HttpServletRequest request) {
+        return price(Pair.BTC_USDT, request);
+    }
+
+    @GetMapping("/eth/usdt")
+    Map<String, Object> ethUsdt(HttpServletRequest request) {
+        return price(Pair.ETH_USDT, request);
+    }
+
+    private Map<String, Object> price(Pair pair, HttpServletRequest request) {
         String[] values = request.getParameterValues("timestamp");
         long timestamp = Timestamps.parse(values == null ? List.of() : List.of(values));
-        return Map.of("timestamp", timestamp, "btc_usdt", prices.rate(timestamp), "unit", "sat_usdt");
+        return Map.of("timestamp", timestamp, pair.key(), prices.rate(pair, timestamp), "unit", pair.unit());
     }
 
     @GetMapping(value = "/api-docs/openapi.json", produces = "application/json")
