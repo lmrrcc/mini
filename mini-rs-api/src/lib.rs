@@ -52,9 +52,18 @@ pub fn compute_usdt_from_sats(
     Ok(address_amount_sats as f64 / btc_usdt_sat_per_usdt as f64)
 }
 
+pub fn sum_address_amounts(amounts: &[u64]) -> u64 {
+    amounts
+        .iter()
+        .fold(0, |total, amount| total.saturating_add(*amount))
+}
+
 #[cfg(test)]
 mod unit_tests {
-    use super::{compute_usdt_from_sats, greet, validate_bitcoin_address, validate_timestamp};
+    use super::{
+        compute_usdt_from_sats, greet, sum_address_amounts, validate_bitcoin_address,
+        validate_timestamp,
+    };
     use cherry_test_core::assert_greeting;
 
     #[test]
@@ -76,6 +85,21 @@ mod unit_tests {
     #[test]
     fn compute_usdt_from_sats_rejects_zero_rate() {
         assert!(compute_usdt_from_sats(150_000, 0).is_err());
+    }
+
+    #[test]
+    fn sum_address_amounts_adds_every_address() {
+        assert_eq!(sum_address_amounts(&[150_000, 50_000, 1]), 200_001);
+    }
+
+    #[test]
+    fn sum_address_amounts_of_no_address_is_zero() {
+        assert_eq!(sum_address_amounts(&[]), 0);
+    }
+
+    #[test]
+    fn sum_address_amounts_stops_at_the_largest_amount() {
+        assert_eq!(sum_address_amounts(&[u64::MAX, 1]), u64::MAX);
     }
 
     #[test]

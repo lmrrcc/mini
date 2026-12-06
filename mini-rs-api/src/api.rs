@@ -18,7 +18,9 @@ use utoipa::OpenApi;
 use crate::auth::{load_jwt_settings, require_jwt, AuthUser};
 use crate::config::{self, validate_database_url};
 use crate::security;
-use crate::{compute_usdt_from_sats, validate_bitcoin_address, validate_timestamp};
+use crate::{
+    compute_usdt_from_sats, sum_address_amounts, validate_bitcoin_address, validate_timestamp,
+};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -76,6 +78,13 @@ pub struct AddressListResponse {
     pub addresses: Vec<String>,
 }
 
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
+pub struct PortfolioTotal {
+    pub address_count: u64,
+    pub address_amount: u64,
+    pub usdt: f64,
+}
+
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct ErrorBody {
     pub error: String,
@@ -87,7 +96,8 @@ pub struct ErrorBody {
         health,
         bitcoin_address,
         register_address,
-        list_addresses
+        list_addresses,
+        portfolio_total
     ),
     components(schemas(
         HealthResponse,
@@ -96,6 +106,7 @@ pub struct ErrorBody {
         RegisterAddressRequest,
         RegisterAddressResponse,
         AddressListResponse,
+        PortfolioTotal,
         ErrorBody
     )),
     info(title = "mini-rs-api", version = "1.0.0")
@@ -137,6 +148,7 @@ pub fn router_with_state(state: AppState) -> Router {
             "/bitcoin/addresses",
             get(list_addresses).post(register_address),
         )
+        .route("/bitcoin/addresses/total", get(portfolio_total))
         .route_layer(middleware::from_fn_with_state(shared.clone(), require_jwt))
         .with_state(shared.clone());
     Router::new()
@@ -297,19 +309,64 @@ async fn list_addresses(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
 ) -> Result<Json<AddressListResponse>, ApiError> {
+    Ok(Json(AddressListResponse {
+        addresses: registered_addresses(&state.db, &user).await?,
+    }))
+}
+
+async fn registered_addresses(pool: &PgPool, user: &AuthUser) -> Result<Vec<String>, ApiError> {
     let owner = user.log_id();
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT address FROM registered_bitcoin_address WHERE owner_email = $1 ORDER BY address",
     )
     .bind(&user.email)
-    .fetch_all(&state.db)
+    .fetch_all(pool)
     .await
     .map_err(|err| {
         error!(error = %err, owner = %owner, "failed to list registered addresses");
         ApiError::StorageUnavailable
     })?;
-    Ok(Json(AddressListResponse {
-        addresses: rows.into_iter().map(|row| row.0).collect(),
+    Ok(rows.into_iter().map(|row| row.0).collect())
+}
+
+#[utoipa::path(
+    get,
+    path = "/bitcoin/addresses/total",
+    params(
+        ("timestamp" = Option<u64>, Query, description = "Unix timestamp for rate lookup")
+    ),
+    responses(
+        (status = 200, description = "Value of the registered addresses", body = PortfolioTotal),
+        (status = 400, description = "Invalid input", body = ErrorBody),
+        (status = 401, description = "Unauthorized", body = ErrorBody),
+        (status = 502, description = "Upstream failure", body = ErrorBody),
+        (status = 503, description = "Storage unavailable", body = ErrorBody)
+    ),
+    security(("bearer_auth" = []))
+)]
+async fn portfolio_total(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Query(query): Query<AddressQuery>,
+) -> Result<Json<PortfolioTotal>, ApiError> {
+    let timestamp = query.timestamp.unwrap_or(1_710_000_000);
+    validate_timestamp(timestamp).map_err(|_| ApiError::InvalidTimestamp)?;
+    let addresses = registered_addresses(&state.db, &user).await?;
+    let btc_usdt = fetch_btc_usdt(&state, timestamp).await?;
+    let mut amounts = Vec::with_capacity(addresses.len());
+    for address in &addresses {
+        amounts.push(match lookup_address_amount_sats(&state, address).await {
+            Err(ApiError::AddressNotFound) => 0,
+            amount => amount?,
+        });
+    }
+    let address_amount = sum_address_amounts(&amounts);
+    let usdt =
+        compute_usdt_from_sats(address_amount, btc_usdt).map_err(|_| ApiError::InvalidRate)?;
+    Ok(Json(PortfolioTotal {
+        address_count: addresses.len() as u64,
+        address_amount,
+        usdt,
     }))
 }
 

@@ -2,6 +2,7 @@ package com.cherrytest.mini.wallet.infrastructure;
 
 import com.cherrytest.mini.wallet.application.WalletService;
 import com.cherrytest.mini.wallet.domain.AddressValue;
+import com.cherrytest.mini.wallet.domain.PortfolioTotal;
 import com.cherrytest.mini.wallet.domain.TokenBalance;
 import com.cherrytest.mini.wallet.domain.Wallet;
 import com.cherrytest.mini.wallet.domain.WalletException;
@@ -66,6 +67,15 @@ class WalletController {
 
     record AddressListResponse(List<String> addresses) {}
 
+    record PortfolioTotalResponse(
+            @JsonProperty("address_count") long addressCount,
+            @JsonProperty("address_amount") long addressAmount,
+            double usdt) {
+        static PortfolioTotalResponse from(PortfolioTotal total) {
+            return new PortfolioTotalResponse(total.addressCount(), total.addressAmount(), total.usdt());
+        }
+    }
+
     record ErrorBody(String error) {}
 
     @GetMapping("/health")
@@ -100,6 +110,18 @@ class WalletController {
             return unauthorized();
         }
         return ResponseEntity.ok(new AddressListResponse(wallet.addresses(email.get())));
+    }
+
+    @GetMapping("/bitcoin/addresses/total")
+    ResponseEntity<?> portfolioTotal(
+            @RequestHeader(name = "Authorization", required = false) @Nullable String authorization,
+            @RequestParam(required = false) @Nullable Long timestamp) {
+        Optional<String> email = jwt.email(authorization);
+        if (email.isEmpty()) {
+            return unauthorized();
+        }
+        return ResponseEntity.ok(PortfolioTotalResponse.from(
+                wallet.portfolioTotal(email.get(), timestamp == null ? Wallet.DEFAULT_TIMESTAMP : timestamp)));
     }
 
     private static ResponseEntity<Map<String, String>> unauthorized() {

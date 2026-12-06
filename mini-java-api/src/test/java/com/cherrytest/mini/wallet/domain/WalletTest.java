@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class WalletTest {
@@ -26,6 +27,21 @@ class WalletTest {
     @Test
     void compute_usdt_from_sats_rejects_zero_rate() {
         assertThatThrownBy(() -> Wallet.computeUsdtFromSats(150_000, 0)).isInstanceOf(WalletException.class);
+    }
+
+    @Test
+    void sum_address_amounts_adds_every_address() {
+        assertThat(Wallet.sumAddressAmounts(List.of(150_000L, 50_000L, 1L))).isEqualTo(200_001L);
+    }
+
+    @Test
+    void sum_address_amounts_of_no_address_is_zero() {
+        assertThat(Wallet.sumAddressAmounts(List.of())).isZero();
+    }
+
+    @Test
+    void sum_address_amounts_stops_at_the_largest_amount() {
+        assertThat(Wallet.sumAddressAmounts(List.of(Long.MAX_VALUE, 1L))).isEqualTo(Long.MAX_VALUE);
     }
 
     @Test

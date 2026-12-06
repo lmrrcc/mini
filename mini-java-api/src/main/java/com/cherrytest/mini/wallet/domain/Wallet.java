@@ -1,5 +1,6 @@
 package com.cherrytest.mini.wallet.domain;
 
+import java.util.List;
 import java.util.Locale;
 
 public final class Wallet {
@@ -47,6 +48,14 @@ public final class Wallet {
             throw new WalletException(WalletError.INVALID_RATE, "invalid btc usdt rate");
         }
         return (double) addressAmountSats / (double) btcUsdtSatPerUsdt;
+    }
+
+    public static long sumAddressAmounts(List<Long> amounts) {
+        long total = 0;
+        for (long amount : amounts) {
+            total = amount > Long.MAX_VALUE - total ? Long.MAX_VALUE : total + amount;
+        }
+        return total;
     }
 
     public static String ownerLogId(String email) {

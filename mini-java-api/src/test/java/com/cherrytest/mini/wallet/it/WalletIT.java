@@ -136,6 +136,45 @@ class WalletIT {
                 .assertStatus(409);
     }
 
+    @CherryTest(scope = "mini_java_auth", auth = "okta_java")
+    void mini_project_auth_suite_portfolio_total_test(TestEnv env) {
+        long ts = 1_710_000_000L;
+        env.project("mini_java")
+                .service("api")
+                .post("/bitcoin/addresses")
+                .jsonBody(Map.of("address", ADDRESS))
+                .send()
+                .assertStatus(201);
+        HttpRecord btcUsdt = env.project("mini_java").service("mcap").get("/btc/usdt?timestamp=" + ts).send();
+        btcUsdt.assertStatus(200);
+        long rate = btcUsdt.responseBodyJson().get("btc_usdt").asLong();
+        HttpRecord total = env.project("mini_java")
+                .service("api")
+                .get("/bitcoin/addresses/total?timestamp=" + ts)
+                .send();
+        total.assertStatus(200);
+        JsonNode body = total.responseBodyJson();
+        assertThat(body.get("address_count").asLong()).isPositive();
+        long amount = body.get("address_amount").asLong();
+        assertThat(amount).isPositive();
+        double expected = Wallet.computeUsdtFromSats(amount, rate);
+        assertThat(Math.abs(body.get("usdt").asDouble() - expected)).isLessThan(Math.ulp(1.0));
+    }
+
+    @CherryTest(scope = "mini_java_auth")
+    void mini_project_auth_suite_portfolio_total_unauthorized_test(TestEnv env) {
+        env.project("mini_java").service("api").get("/bitcoin/addresses/total").send().assertStatus(401);
+    }
+
+    @CherryTest(scope = "mini_java_auth", auth = "okta_java")
+    void mini_project_auth_suite_portfolio_total_bad_timestamp_test(TestEnv env) {
+        env.project("mini_java")
+                .service("api")
+                .get("/bitcoin/addresses/total?timestamp=99999999999")
+                .send()
+                .assertStatus(400);
+    }
+
     private static String environment(String name) {
         return Objects.requireNonNull(ProcessEnvironment.get(name), name);
     }

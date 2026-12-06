@@ -1,4 +1,5 @@
-use mini_rs_api::api::AddressListResponse;
+use mini_rs_api::api::{AddressListResponse, PortfolioTotal};
+use mini_rs_api::compute_usdt_from_sats;
 use reqwest::Client;
 use cherry_test_core::prelude::*;
 
@@ -131,4 +132,62 @@ async fn mini_project_auth_suite_register_address_conflict_test(env: TestEnv) {
         .send()
         .await;
     resp.assert_status(409);
+}
+
+#[cherry_test(scope = "mini_auth", auth = "okta")]
+async fn mini_project_auth_suite_portfolio_total_test(env: TestEnv) {
+    let address = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+    let ts = 1_710_000_000u64;
+    let body = serde_json::json!({ "address": address });
+    let registered = env
+        .project("mini")
+        .service("api")?
+        .post("/bitcoin/addresses")
+        .json_body(&body)?
+        .send()
+        .await;
+    registered.assert_status(201);
+    let btc_usdt = env
+        .project("mini")
+        .service("mcap")?
+        .get(&format!("/btc/usdt?timestamp={ts}"))
+        .send()
+        .await;
+    btc_usdt.assert_status(200);
+    let rate = btc_usdt.response_body_json()?["btc_usdt"].as_u64().unwrap();
+    let total = env
+        .project("mini")
+        .service("api")?
+        .get(&format!("/bitcoin/addresses/total?timestamp={ts}"))
+        .send()
+        .await;
+    total.assert_status(200);
+    let payload: PortfolioTotal =
+        serde_json::from_str(total.response_body_text()).expect("total json");
+    assert!(payload.address_count >= 1);
+    assert!(payload.address_amount > 0);
+    let expected = compute_usdt_from_sats(payload.address_amount, rate).expect("rate");
+    assert!((payload.usdt - expected).abs() < f64::EPSILON);
+}
+
+#[cherry_test(scope = "mini_auth")]
+async fn mini_project_auth_suite_portfolio_total_unauthorized_test(env: TestEnv) {
+    let resp = env
+        .project("mini")
+        .service("api")?
+        .get("/bitcoin/addresses/total")
+        .send()
+        .await;
+    resp.assert_status(401);
+}
+
+#[cherry_test(scope = "mini_auth", auth = "okta")]
+async fn mini_project_auth_suite_portfolio_total_bad_timestamp_test(env: TestEnv) {
+    let resp = env
+        .project("mini")
+        .service("api")?
+        .get("/bitcoin/addresses/total?timestamp=99999999999")
+        .send()
+        .await;
+    resp.assert_status(400);
 }

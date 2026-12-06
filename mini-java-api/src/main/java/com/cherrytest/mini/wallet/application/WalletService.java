@@ -1,11 +1,13 @@
 package com.cherrytest.mini.wallet.application;
 
 import com.cherrytest.mini.wallet.domain.AddressValue;
+import com.cherrytest.mini.wallet.domain.PortfolioTotal;
 import com.cherrytest.mini.wallet.domain.TokenBalance;
 import com.cherrytest.mini.wallet.domain.Wallet;
 import com.cherrytest.mini.wallet.domain.WalletError;
 import com.cherrytest.mini.wallet.domain.WalletException;
 import com.cherrytest.mini.wallet.domain.WalletPorts;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -46,5 +48,28 @@ public final class WalletService {
 
     public List<String> addresses(String ownerEmail) {
         return registry.addressesOf(ownerEmail);
+    }
+
+    public PortfolioTotal portfolioTotal(String ownerEmail, long timestamp) {
+        Wallet.validateTimestamp(timestamp);
+        List<String> addresses = registry.addressesOf(ownerEmail);
+        long btcUsdt = prices.btcUsdt(timestamp);
+        List<Long> amounts = new ArrayList<>();
+        for (String address : addresses) {
+            amounts.add(amountOrZero(address));
+        }
+        long amount = Wallet.sumAddressAmounts(amounts);
+        return new PortfolioTotal(addresses.size(), amount, Wallet.computeUsdtFromSats(amount, btcUsdt));
+    }
+
+    private long amountOrZero(String address) {
+        try {
+            return blockchain.addressAmountSats(address);
+        } catch (WalletException exception) {
+            if (exception.error() == WalletError.ADDRESS_NOT_FOUND) {
+                return 0;
+            }
+            throw exception;
+        }
     }
 }
