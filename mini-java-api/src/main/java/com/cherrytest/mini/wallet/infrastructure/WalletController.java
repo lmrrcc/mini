@@ -49,6 +49,7 @@ class WalletController {
             String address,
             @JsonProperty("address_amount") long addressAmount,
             double usdt,
+            @JsonProperty("change_percent") @Nullable Double changePercent,
             @Nullable List<TokenBalanceResponse> token) {
         static AddressValueResponse from(AddressValue value) {
             List<TokenBalance> tokens = value.token();
@@ -56,6 +57,7 @@ class WalletController {
                     value.address(),
                     value.addressAmount(),
                     value.usdt(),
+                    value.changePercent(),
                     tokens == null ? null : tokens.stream().map(TokenBalanceResponse::from).toList());
         }
     }

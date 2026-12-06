@@ -17,6 +17,7 @@ describe("App", () => {
           address: "bc1qtest",
           address_amount: 150000,
           usdt: 98432.1,
+          change_percent: -1.5,
         }),
       })),
     );
@@ -31,6 +32,7 @@ describe("App", () => {
 
     await vi.waitFor(() => {
       expect(wrapper.get("[data-testid=usdt-value]").text()).toBe("98,432.10 USDT");
+      expect(wrapper.get("[data-testid=usdt-change]").text()).toBe("-1.50% since the day before");
     });
   });
 

@@ -18,6 +18,7 @@ class UpstreamTest {
         assertThat(klines(1_700_000_002_000L)).isEqualTo(new Upstream.Reply(200, List.of()));
         assertThat(klines(1_700_000_003_000L).body()).isEqualTo(List.of(List.of(0, "0", "0", "0", "0")));
         assertThat(klines(1_700_000_004_000L).body()).isEqualTo(List.of(List.of(0, "0", "0", "0", "40000000")));
+        assertThat(klines(1_699_913_600_000L).body()).isEqualTo(List.of(List.of(0, "0", "0", "0", "66593.20")));
     }
 
     @Test

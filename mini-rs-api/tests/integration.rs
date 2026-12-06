@@ -1,4 +1,4 @@
-use mini_rs_api::compute_usdt_from_sats;
+use mini_rs_api::{compute_change_percent, compute_usdt_from_sats, DAY_SECS};
 use cherry_test_core::prelude::*;
 
 #[cherry_test(scope = "mini_wallet")]
@@ -31,6 +31,17 @@ async fn mini_project_wallet_suite_get_address_value_usdt_test(env: TestEnv) {
     let expected = compute_usdt_from_sats(address_amount, rate).expect("rate");
     let actual = body["usdt"].as_f64().unwrap();
     assert!((actual - expected).abs() < f64::EPSILON);
+    let previous = env
+        .project("mini")
+        .service("mcap")?
+        .get(&format!("/btc/usdt?timestamp={}", ts - DAY_SECS))
+        .send()
+        .await;
+    previous.assert_status(200);
+    let previous_rate = previous.response_body_json()?["btc_usdt"].as_u64().unwrap();
+    let change = body["change_percent"].as_f64().unwrap();
+    let expected_change = compute_change_percent(rate, previous_rate).expect("rate");
+    assert!((change - expected_change).abs() < 1e-9);
 }
 
 #[cherry_test(scope = "mini_wallet")]

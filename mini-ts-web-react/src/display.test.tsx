@@ -17,6 +17,7 @@ describe("App", () => {
           address: "bc1qtest",
           address_amount: 150000,
           usdt: 98432.1,
+          change_percent: 2.3161,
         }),
       })),
     );
@@ -27,6 +28,7 @@ describe("App", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("usdt-value")).toHaveTextContent("98,432.10 USDT");
+      expect(screen.getByTestId("usdt-change")).toHaveTextContent("+2.32% since the day before");
     });
   });
 });

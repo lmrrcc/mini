@@ -52,9 +52,30 @@ pub fn compute_usdt_from_sats(
     Ok(address_amount_sats as f64 / btc_usdt_sat_per_usdt as f64)
 }
 
+pub const DAY_SECS: u64 = 86_400;
+
+pub fn previous_day(timestamp: u64) -> Option<u64> {
+    timestamp
+        .checked_sub(DAY_SECS)
+        .filter(|previous| *previous >= TIMESTAMP_MIN)
+}
+
+pub fn compute_change_percent(
+    btc_usdt_sat_per_usdt: u64,
+    previous_sat_per_usdt: u64,
+) -> Result<f64, &'static str> {
+    if btc_usdt_sat_per_usdt == 0 {
+        return Err("invalid btc usdt rate");
+    }
+    Ok((previous_sat_per_usdt as f64 / btc_usdt_sat_per_usdt as f64 - 1.0) * 100.0)
+}
+
 #[cfg(test)]
 mod unit_tests {
-    use super::{compute_usdt_from_sats, greet, validate_bitcoin_address, validate_timestamp};
+    use super::{
+        compute_change_percent, compute_usdt_from_sats, greet, previous_day,
+        validate_bitcoin_address, validate_timestamp, DAY_SECS, TIMESTAMP_MIN,
+    };
     use cherry_test_core::assert_greeting;
 
     #[test]
@@ -76,6 +97,35 @@ mod unit_tests {
     #[test]
     fn compute_usdt_from_sats_rejects_zero_rate() {
         assert!(compute_usdt_from_sats(150_000, 0).is_err());
+    }
+
+    #[test]
+    fn compute_change_percent_rises_when_a_usdt_buys_fewer_sats() {
+        let change = compute_change_percent(1_000, 1_100).expect("rate");
+        assert!((change - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn compute_change_percent_falls_when_a_usdt_buys_more_sats() {
+        let change = compute_change_percent(1_000, 900).expect("rate");
+        assert!((change + 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn compute_change_percent_rejects_zero_rate() {
+        assert!(compute_change_percent(0, 900).is_err());
+    }
+
+    #[test]
+    fn previous_day_is_one_day_earlier() {
+        assert_eq!(previous_day(1_710_000_000), Some(1_710_000_000 - DAY_SECS));
+        assert_eq!(previous_day(TIMESTAMP_MIN + DAY_SECS), Some(TIMESTAMP_MIN));
+    }
+
+    #[test]
+    fn previous_day_stops_at_the_first_allowed_day() {
+        assert_eq!(previous_day(TIMESTAMP_MIN + DAY_SECS - 1), None);
+        assert_eq!(previous_day(0), None);
     }
 
     #[test]

@@ -8,6 +8,7 @@ import com.cherrytest.mini.wallet.domain.WalletException;
 import com.cherrytest.mini.wallet.domain.WalletPorts;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 public final class WalletService {
     private final WalletPorts.PriceFeed prices;
@@ -24,10 +25,14 @@ public final class WalletService {
         Wallet.validateBitcoinAddress(address);
         Wallet.validateTimestamp(timestamp);
         long btcUsdt = prices.btcUsdt(timestamp);
+        OptionalLong previous = Wallet.previousDay(timestamp);
+        Double changePercent = previous.isPresent()
+                ? Double.valueOf(Wallet.computeChangePercent(btcUsdt, prices.btcUsdt(previous.getAsLong())))
+                : null;
         long amount = blockchain.addressAmountSats(address);
         double usdt = Wallet.computeUsdtFromSats(amount, btcUsdt);
         List<TokenBalance> tokens = registry.tokenBalances(address.strip());
-        return new AddressValue(address, amount, usdt, tokens.isEmpty() ? null : tokens);
+        return new AddressValue(address, amount, usdt, changePercent, tokens.isEmpty() ? null : tokens);
     }
 
     public String register(String rawAddress, String ownerEmail) {

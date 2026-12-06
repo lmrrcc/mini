@@ -10,13 +10,15 @@ type Props = {
 
 export function App({ apiBase, address, timestamp }: Props) {
   const [value, setValue] = useState("…");
+  const [change, setChange] = useState<string>();
 
   useEffect(() => {
     let active = true;
     displayAddressUsdt(apiBase, address, timestamp)
       .then((formatted) => {
         if (active) {
-          setValue(formatted);
+          setValue(formatted.value);
+          setChange(formatted.change);
         }
       })
       .catch(() => {
@@ -29,5 +31,10 @@ export function App({ apiBase, address, timestamp }: Props) {
     };
   }, [apiBase, address, timestamp]);
 
-  return <div data-testid="usdt-value">{value}</div>;
+  return (
+    <>
+      <div data-testid="usdt-value">{value}</div>
+      {change && <div data-testid="usdt-change">{change} since the day before</div>}
+    </>
+  );
 }

@@ -43,6 +43,14 @@ class WalletIT {
         assertThat(amount).isPositive();
         double expected = Wallet.computeUsdtFromSats(amount, rate);
         assertThat(Math.abs(body.get("usdt").asDouble() - expected)).isLessThan(Math.ulp(1.0));
+        HttpRecord previous = env.project("mini_java")
+                .service("mcap")
+                .get("/btc/usdt?timestamp=" + (ts - Wallet.DAY_SECONDS))
+                .send();
+        previous.assertStatus(200);
+        long previousRate = previous.responseBodyJson().get("btc_usdt").asLong();
+        assertThat(Math.abs(body.get("change_percent").asDouble() - Wallet.computeChangePercent(rate, previousRate)))
+                .isLessThan(1e-9);
     }
 
     @CherryTest(scope = "mini_java_wallet")

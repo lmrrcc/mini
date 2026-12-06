@@ -2,6 +2,12 @@ export type AddressResponse = {
   address: string;
   address_amount: number;
   usdt: number;
+  change_percent?: number;
+};
+
+export type AddressDisplay = {
+  value: string;
+  change?: string;
 };
 
 export function formatUsdtValue(usdt: number): string {
@@ -11,11 +17,15 @@ export function formatUsdtValue(usdt: number): string {
   })} USDT`;
 }
 
+export function formatChangePercent(changePercent: number): string {
+  return `${changePercent >= 0 ? "+" : ""}${changePercent.toFixed(2)}%`;
+}
+
 export async function displayAddressUsdt(
   apiBase: string,
   address: string,
   timestamp?: number,
-): Promise<string> {
+): Promise<AddressDisplay> {
   const query =
     timestamp === undefined ? "" : `?timestamp=${encodeURIComponent(String(timestamp))}`;
   const response = await fetch(`${apiBase}/bitcoin/address/${address}${query}`);
@@ -26,5 +36,9 @@ export async function displayAddressUsdt(
   if (typeof body.usdt !== "number" || !Number.isFinite(body.usdt)) {
     throw new Error("missing usdt field");
   }
-  return formatUsdtValue(body.usdt);
+  const change =
+    typeof body.change_percent === "number" && Number.isFinite(body.change_percent)
+      ? formatChangePercent(body.change_percent)
+      : undefined;
+  return { value: formatUsdtValue(body.usdt), change };
 }

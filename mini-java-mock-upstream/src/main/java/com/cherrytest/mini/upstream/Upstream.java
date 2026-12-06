@@ -9,6 +9,7 @@ public final class Upstream {
     private static final long EMPTY = 1_700_000_002L;
     private static final long ZERO_CLOSE = 1_700_000_003L;
     private static final long TINY_RATE = 1_700_000_004L;
+    private static final long DAY_BEFORE = 1_699_913_600L;
     private static final long MILLISECONDS_PER_SECOND = 1000L;
     private static final long FUNDED_SATOSHIS = 100_000_000L;
 
@@ -42,7 +43,9 @@ public final class Upstream {
         if (timestamp == EMPTY) {
             return new Reply(200, List.of());
         }
-        String close = timestamp == ZERO_CLOSE ? "0" : timestamp == TINY_RATE ? "40000000" : "68124.19";
+        String close = timestamp == ZERO_CLOSE
+                ? "0"
+                : timestamp == TINY_RATE ? "40000000" : timestamp == DAY_BEFORE ? "66593.20" : "68124.19";
         return new Reply(200, List.of(List.of(0, "0", "0", "0", close)));
     }
 

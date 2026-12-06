@@ -23,6 +23,8 @@ class Upstream(BaseHTTPRequestHandler):
                     body = [[0, "0", "0", "0", "0"]]
                 elif timestamp == 1700000004:
                     body = [[0, "0", "0", "0", "40000000"]]
+                elif timestamp == 1699913600:
+                    body = [[0, "0", "0", "0", "66593.20"]]
                 else:
                     body = [[0, "0", "0", "0", "68124.19"]]
         elif url.path == "/v1/keys":

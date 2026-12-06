@@ -18,7 +18,10 @@ use utoipa::OpenApi;
 use crate::auth::{load_jwt_settings, require_jwt, AuthUser};
 use crate::config::{self, validate_database_url};
 use crate::security;
-use crate::{compute_usdt_from_sats, validate_bitcoin_address, validate_timestamp};
+use crate::{
+    compute_change_percent, compute_usdt_from_sats, previous_day, validate_bitcoin_address,
+    validate_timestamp,
+};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -34,6 +37,8 @@ pub struct AddressValue {
     pub address: String,
     pub address_amount: u64,
     pub usdt: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change_percent: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<Vec<TokenBalance>>,
 }
@@ -217,6 +222,16 @@ async fn bitcoin_address(
     let timestamp = query.timestamp.unwrap_or(1_710_000_000);
     validate_timestamp(timestamp).map_err(|_| ApiError::InvalidTimestamp)?;
     let btc_usdt = fetch_btc_usdt(&state, timestamp).await?;
+    let change_percent = match previous_day(timestamp) {
+        Some(previous) => {
+            let previous_btc_usdt = fetch_btc_usdt(&state, previous).await?;
+            Some(
+                compute_change_percent(btc_usdt, previous_btc_usdt)
+                    .map_err(|_| ApiError::InvalidRate)?,
+            )
+        }
+        None => None,
+    };
     let address_amount = lookup_address_amount_sats(&state, &address).await?;
     let usdt =
         compute_usdt_from_sats(address_amount, btc_usdt).map_err(|_| ApiError::InvalidRate)?;
@@ -225,6 +240,7 @@ async fn bitcoin_address(
         address,
         address_amount,
         usdt,
+        change_percent,
         token,
     }))
 }

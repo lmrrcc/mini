@@ -1,11 +1,13 @@
 package com.cherrytest.mini.wallet.domain;
 
 import java.util.Locale;
+import java.util.OptionalLong;
 
 public final class Wallet {
     public static final long TIMESTAMP_MIN = 1_577_836_800L;
     public static final long TIMESTAMP_MAX = 2_000_000_000L;
     public static final long DEFAULT_TIMESTAMP = 1_710_000_000L;
+    public static final long DAY_SECONDS = 86_400L;
     private static final int MINIMUM_ADDRESS_LENGTH = 14;
     private static final int MAXIMUM_ADDRESS_LENGTH = 90;
 
@@ -47,6 +49,18 @@ public final class Wallet {
             throw new WalletException(WalletError.INVALID_RATE, "invalid btc usdt rate");
         }
         return (double) addressAmountSats / (double) btcUsdtSatPerUsdt;
+    }
+
+    public static OptionalLong previousDay(long timestamp) {
+        long previous = timestamp - DAY_SECONDS;
+        return previous >= TIMESTAMP_MIN ? OptionalLong.of(previous) : OptionalLong.empty();
+    }
+
+    public static double computeChangePercent(long btcUsdtSatPerUsdt, long previousSatPerUsdt) {
+        if (btcUsdtSatPerUsdt == 0) {
+            throw new WalletException(WalletError.INVALID_RATE, "invalid btc usdt rate");
+        }
+        return ((double) previousSatPerUsdt / (double) btcUsdtSatPerUsdt - 1.0) * 100.0;
     }
 
     public static String ownerLogId(String email) {

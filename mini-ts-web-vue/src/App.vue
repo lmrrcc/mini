@@ -10,11 +10,14 @@ const props = defineProps<{
 }>();
 
 const value = ref("…");
+const change = ref<string>();
 const errorMessage = ref("");
 
 onMounted(async () => {
   try {
-    value.value = await displayAddressUsdt(props.apiBase, props.address, props.timestamp);
+    const formatted = await displayAddressUsdt(props.apiBase, props.address, props.timestamp);
+    value.value = formatted.value;
+    change.value = formatted.change;
   } catch (error) {
     value.value = "error";
     errorMessage.value = error instanceof Error ? error.message : "error";
@@ -24,5 +27,6 @@ onMounted(async () => {
 
 <template>
   <div data-testid="usdt-value">{{ value }}</div>
+  <div v-if="change" data-testid="usdt-change">{{ change }} since the day before</div>
   <div v-if="errorMessage" data-testid="error-message">{{ errorMessage }}</div>
 </template>

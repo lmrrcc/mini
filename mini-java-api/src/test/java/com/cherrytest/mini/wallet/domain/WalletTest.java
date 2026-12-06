@@ -29,6 +29,33 @@ class WalletTest {
     }
 
     @Test
+    void compute_change_percent_rises_when_a_usdt_buys_fewer_sats() {
+        assertThat(Math.abs(Wallet.computeChangePercent(1_000, 1_100) - 10.0)).isLessThan(1e-9);
+    }
+
+    @Test
+    void compute_change_percent_falls_when_a_usdt_buys_more_sats() {
+        assertThat(Math.abs(Wallet.computeChangePercent(1_000, 900) + 10.0)).isLessThan(1e-9);
+    }
+
+    @Test
+    void compute_change_percent_rejects_zero_rate() {
+        assertThatThrownBy(() -> Wallet.computeChangePercent(0, 900)).isInstanceOf(WalletException.class);
+    }
+
+    @Test
+    void previous_day_is_one_day_earlier() {
+        assertThat(Wallet.previousDay(1_710_000_000L)).hasValue(1_710_000_000L - Wallet.DAY_SECONDS);
+        assertThat(Wallet.previousDay(Wallet.TIMESTAMP_MIN + Wallet.DAY_SECONDS)).hasValue(Wallet.TIMESTAMP_MIN);
+    }
+
+    @Test
+    void previous_day_stops_at_the_first_allowed_day() {
+        assertThat(Wallet.previousDay(Wallet.TIMESTAMP_MIN + Wallet.DAY_SECONDS - 1)).isEmpty();
+        assertThat(Wallet.previousDay(0)).isEmpty();
+    }
+
+    @Test
     void validate_bitcoin_address_accepts_segwit() {
         assertThatCode(() -> Wallet.validateBitcoinAddress("bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"))
                 .doesNotThrowAnyException();
